@@ -32,6 +32,11 @@ enum AppScanner {
                 result.append(AppItem(id: path, name: name, url: url))
             }
         }
+        // Safari is a hidden link into a system volume, so the loop above skips it.
+        let safari = "/Applications/Safari.app"
+        if fm.fileExists(atPath: safari), seen.insert(safari).inserted {
+            result.append(AppItem(id: safari, name: "Safari", url: URL(fileURLWithPath: safari)))
+        }
         return result.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 }
