@@ -187,6 +187,16 @@ struct LauncherView: View {
                 : nil, value: model.shown)
     }
 
+    /// Closing gesture: the icons move away from the centre, the fly-in in reverse.
+    private func burst(_ cell: some View, onScreen: Bool, index: Int, cols: Int, rows: Int) -> some View {
+        let col = CGFloat(index % cols) - CGFloat(cols - 1) / 2
+        let row = CGFloat(index / cols) - CGFloat(rows - 1) / 2
+        let grow = onScreen ? 1.2 * model.spread : 0
+        return cell
+            .scaleEffect(1 + grow)
+            .offset(x: col * (Metrics.cellW + Metrics.gapX) * grow, y: row * (Metrics.cellH + Metrics.gapY) * grow)
+    }
+
     private var searchField: some View {
         HStack(spacing: 7) {
             Image(systemName: "magnifyingglass")
@@ -441,10 +451,11 @@ struct LauncherView: View {
                                                  count: cols),
                                   spacing: Metrics.gapY) {
                             ForEach(Array(slice.enumerated()), id: \.element.id) { index, slot in
-                                flyIn(SlotCell(model: model, slot: slot,
+                                burst(flyIn(SlotCell(model: model, slot: slot,
                                                zone: dragged?.target?.id == slot.id ? dragged?.target?.zone : nil,
                                                // Dragging an app: folders show where it would go.
                                                lastPage: dragged.map { $0.slot.folder == nil } ?? false),
+                                      onScreen: p == model.page, index: index, cols: cols, rows: rows),
                                       onScreen: p == model.page, index: index, cols: cols, rows: rows)
                                     // Its floating copy stands for it while it moves.
                                     .opacity(dragged.map { $0.slot.id == slot.id || (!$0.landing && $0.group.contains(slot.id)) } == true ? 0 : 1)

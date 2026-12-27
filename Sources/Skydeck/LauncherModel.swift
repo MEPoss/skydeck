@@ -10,6 +10,8 @@ final class LauncherModel: ObservableObject {
     var renaming = false
     @Published var page = 0
     @Published var shown = false
+    /// How far the closing gesture has got, 0...1.
+    @Published var spread: CGFloat = 0
     @Published var zoom = false
     @Published var wallpaper: NSImage?
     @Published var slots: [Slot] = [] { didSet { saveSlots() } }

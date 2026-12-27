@@ -39,7 +39,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         corner.action = { [weak self] in self?.show() }
         corner.start()
         PinchWatcher.shared.action = { [weak self] in self?.show() }
-        PinchWatcher.shared.spreadAction = { [weak self] in self?.hide() }
+        PinchWatcher.shared.spreading = { [weak self] in self?.follow(spread: $0) }
+        PinchWatcher.shared.spreadEnded = { [weak self] in self?.endSpread(close: $0) }
         apply()
         // objectWillChange fires before the value changes, so apply on the next turn.
         changes = settings.objectWillChange.receive(on: DispatchQueue.main)
@@ -187,6 +188,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard !visible else { return }
         visible = true
         model.refresh()
+        model.spread = 0
         model.query = ""
         model.page = 0
         model.openFolder = nil
@@ -223,6 +225,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSAnimationContext.runAnimationGroup { context in
             context.duration = duration
             panel.animator().alphaValue = alpha
+        }
+    }
+
+    /// The launcher comes apart under the fingers.
+    private func follow(spread: CGFloat) {
+        guard visible else { return }
+        model.spread = spread
+        panel.alphaValue = 1 - 0.7 * spread
+    }
+
+    private func endSpread(close: Bool) {
+        guard visible else { return }
+        withAnimation(.spring(response: 0.3, dampingFraction: 0.86)) { model.spread = close ? 1 : 0 }
+        if close { return hide() }   // fades out from where the fingers left it
+        NSAnimationContext.runAnimationGroup { c in
+            c.duration = 0.2
+            panel.animator().alphaValue = 1
         }
     }
 

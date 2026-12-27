@@ -42,7 +42,10 @@ final class HotCornerWatcher {
 final class PinchWatcher {
     static let shared = PinchWatcher()
     var action: () -> Void = {}
-    var spreadAction: () -> Void = {}   // the opposite gesture
+    // The opposite gesture follows the fingers: 0 untouched, 1 fully spread.
+    var spreading: (CGFloat) -> Void = { _ in }
+    var spreadEnded: (Bool) -> Void = { _ in }   // true: far enough to close
+    fileprivate var progress: CGFloat = 0
 
     private typealias Callback = @convention(c) (UnsafeMutableRawPointer?, UnsafeMutableRawPointer?, Int32, Double, Int32) -> Int32
     private typealias CreateList = @convention(c) () -> Unmanaged<CFArray>?
@@ -85,7 +88,15 @@ final class PinchWatcher {
 
     /// `touches` is an array of 96-byte records; normalized x/y sit at offsets 32 and 36.
     fileprivate func frame(_ touches: UnsafeMutableRawPointer?, _ count: Int) {
-        guard let touches, count >= 4 else { startSpread = 0; fired = false; return }
+        guard let touches, count >= 4 else {
+            if progress > 0 {
+                let close = progress >= 0.5
+                progress = 0
+                DispatchQueue.main.async { self.spreadEnded(close) }
+            }
+            startSpread = 0; fired = false
+            return
+        }
         let points = (0..<count).map { i -> (Float, Float) in
             (touches.load(fromByteOffset: i * 96 + 32, as: Float.self),
              touches.load(fromByteOffset: i * 96 + 36, as: Float.self))
@@ -94,14 +105,17 @@ final class PinchWatcher {
         let cy = points.map(\.1).reduce(0, +) / Float(count)
         let spread = points.map { hypot($0.0 - cx, $0.1 - cy) }.reduce(0, +) / Float(count)
         if startSpread == 0 { startSpread = spread }
-        // One gesture per touch: fingers closing opens, fingers opening closes.
-        guard !fired else { return }
-        if spread < startSpread * 0.7 {
+        // Fingers closing opens, once per touch.
+        if !fired && progress == 0 && spread < startSpread * 0.7 {
             fired = true
             DispatchQueue.main.async { self.action() }
-        } else if spread > startSpread * 1.3 {
-            fired = true
-            DispatchQueue.main.async { self.spreadAction() }
+        }
+        guard !fired else { return }
+        // A small dead zone, so that resting or scrolling fingers do nothing.
+        let now = min(max(CGFloat(spread / startSpread - 1.05) / 0.55, 0), 1)
+        if now != progress {
+            progress = now
+            DispatchQueue.main.async { self.spreading(now) }
         }
     }
 }
