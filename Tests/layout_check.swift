@@ -30,6 +30,12 @@ struct Check {
         precondition(Layout.move(abc, ids: ["a", "b"], next: "c", after: true).map(\.id) == ["c", "a", "b"])
         precondition(Layout.move(abc, ids: ["a", "b"], next: "a", after: true) == abc)
         precondition(Layout.ungroup(one, "F").map(\.id) == ["a", "c", "b"], "ungroup in place")
+        let c = "public.app-category."
+        precondition(Layout.folderName(categories: [c + "utilities", c + "music", c + "music"]) == "Music")
+        precondition(Layout.folderName(categories: [c + "developer-tools", c + "music"]) == "Developer Tools", "tie")
+        precondition(Layout.folderName(categories: [nil, c + "puzzle-games"]) == "Games")
+        precondition(Layout.folderName(categories: [c + "graphics-design"]) == "Graphics & Design")
+        precondition(Layout.folderName(categories: [nil, ""]) == "Folder")
         print("ok")
     }
 }

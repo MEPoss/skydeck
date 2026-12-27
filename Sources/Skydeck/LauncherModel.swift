@@ -87,11 +87,23 @@ final class LauncherModel: ObservableObject {
     /// Leaving a folder and dropping somewhere is one movement for Cmd+Z.
     func mergeUndo() { _ = history.popLast() }
 
+    /// Names the folders that did not exist before; existing names are left alone.
+    private func named(_ new: [Slot]) -> [Slot] {
+        var out = new
+        for i in out.indices {
+            guard let made = out[i].folder, folder(made.id) == nil else { continue }
+            out[i].folder!.name = Layout.folderName(categories: made.apps.map { path in
+                app(path).flatMap { Bundle(url: $0.url)?.infoDictionary?["LSApplicationCategoryType"] as? String }
+            })
+        }
+        return out
+    }
+
     func combine(_ app: String, onto target: String) {
         remember(unless: Layout.combine(slots, app: app, onto: target, newID: "preview"))
         // Animated: the folder grows in place and the other apps slide to close the gap.
         withAnimation(.spring(response: 0.4, dampingFraction: 0.86)) {
-            slots = Layout.combine(slots, app: app, onto: target)
+            slots = named(Layout.combine(slots, app: app, onto: target))
         }
         Settings.shared.tap()
     }
@@ -109,7 +121,7 @@ final class LauncherModel: ObservableObject {
     }
 
     func group(_ ids: [String], onto target: String) {
-        rearrange(Layout.combine(slots, apps: ids, onto: target))
+        rearrange(named(Layout.combine(slots, apps: ids, onto: target)))
     }
 
     func move(_ ids: [String], next target: String, after: Bool) {

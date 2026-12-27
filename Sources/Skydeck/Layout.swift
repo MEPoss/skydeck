@@ -90,6 +90,22 @@ enum Layout {
         }
     }
 
+    /// Name of a new folder, from its apps' `LSApplicationCategoryType`: the most common
+    /// category wins, and on a tie the one of the earliest app (the one dropped onto).
+    static func folderName(categories: [String?]) -> String {
+        let names = categories.compactMap { category -> String? in
+            guard let raw = category?.replacingOccurrences(of: "public.app-category.", with: ""),
+                  !raw.isEmpty else { return nil }
+            if raw.hasSuffix("games") { return "Games" }   // action-games, puzzle-games...
+            let joined = ["graphics-design": "Graphics & Design", "healthcare-fitness": "Health & Fitness",
+                          "food-and-drink": "Food & Drink"]
+            return joined[raw] ?? raw.split(separator: "-").map { $0.capitalized }.joined(separator: " ")
+        }
+        let counts = Dictionary(names.map { ($0, 1) }, uniquingKeysWith: +)
+        let best = counts.values.max()
+        return names.first { counts[$0] == best } ?? "Folder"
+    }
+
     /// Takes `app` out of a folder. A folder left with one app dissolves.
     static func remove(_ slots: [Slot], app: String, from folderID: String) -> [Slot] {
         guard let i = slots.firstIndex(where: { $0.folder?.id == folderID }),
