@@ -16,7 +16,7 @@ Skydeck is an independent project, not affiliated with Apple.
 - Select several apps at once, then drag them together
 - Drag to rearrange; ⌘Z undoes moves made in the current session
 - Open with ⌥Space, a hot corner, a thumb-and-three-fingers pinch or a Dock tile
-- Live icons, optional app names, fly-in animation, haptic feedback
+- Live icons, optional app names, fly-in animation
 
 ## Requirements
 

@@ -11,7 +11,7 @@ final class LauncherPanel: NSPanel {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let model = LauncherModel()
     private var panel: LauncherPanel!
-    private var statusItem: NSStatusItem!
+    private var statusItem: NSStatusItem?
     private var hotKeyRef: EventHotKeyRef?
     private var visible = false
     private let settings = Settings.shared
@@ -32,7 +32,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         terminateSignal?.resume()
         model.onClose = { [weak self] in self?.hide() }
         buildPanel()
-        buildStatusItem()
         installHotKeyHandler()
         installMonitors()
         model.onSettings = { [weak self] in self?.openSettings() }
@@ -88,8 +87,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func buildStatusItem() {
-        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        statusItem.button?.image = NSImage(systemSymbolName: "square.grid.3x3.fill",
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        item.isVisible = true   // macOS remembers an earlier "hidden"
+        item.button?.image = NSImage(systemSymbolName: "square.grid.3x3.fill",
                                            accessibilityDescription: "Skydeck")
         let menu = NSMenu()
         let show = NSMenuItem(title: "Show Skydeck", action: #selector(toggle), keyEquivalent: "")
@@ -100,7 +100,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(prefs)
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-        statusItem.menu = menu
+        item.menu = menu
+        statusItem = item
     }
 
     private func installHotKeyHandler() {
@@ -123,7 +124,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func apply() {
         registerHotKey(settings.shortcut)
-        statusItem.isVisible = !settings.hideMenuBarIcon
+        if !settings.hideMenuBarIcon {
+            if statusItem == nil { buildStatusItem() }
+        } else if let item = statusItem {
+            NSStatusBar.system.removeStatusItem(item)
+            statusItem = nil
+        }
         let policy: NSApplication.ActivationPolicy = settings.dockTile ? .regular : .accessory
         if NSApp.activationPolicy() != policy {
             NSApp.setActivationPolicy(policy)

@@ -83,7 +83,6 @@ final class LauncherModel: ObservableObject {
                 else { openFolder = nil }
             }
         }
-        Settings.shared.tap()
     }
 
     /// Leaving a folder and dropping somewhere is one movement for Cmd+Z.
@@ -107,7 +106,6 @@ final class LauncherModel: ObservableObject {
         withAnimation(.spring(response: 0.4, dampingFraction: 0.86)) {
             slots = named(Layout.combine(slots, app: app, onto: target))
         }
-        Settings.shared.tap()
     }
 
     func move(_ id: String, next target: String, after: Bool) {
@@ -115,7 +113,6 @@ final class LauncherModel: ObservableObject {
         withAnimation(.spring(response: 0.4, dampingFraction: 0.86)) {
             slots = Layout.move(slots, id, next: target, after: after)
         }
-        Settings.shared.tap()
     }
 
     func toggleSelection(_ id: String) {
@@ -137,7 +134,6 @@ final class LauncherModel: ObservableObject {
     private func rearrange(_ new: [Slot]) {
         remember(unless: new)
         withAnimation(.spring(response: 0.4, dampingFraction: 0.86)) { slots = new }
-        Settings.shared.tap()
     }
 
     func removeFromOpenFolder(_ app: String) {
@@ -179,11 +175,11 @@ final class LauncherModel: ObservableObject {
         // With a folder open, pages are the folder's.
         if let id = openFolder, let folder = folder(id) {
             let target = min(max(0, folderPage + delta), folderPages(folder) - 1)
-            if target != folderPage { folderPage = target; Settings.shared.tap() }
+            if target != folderPage { folderPage = target }
             return
         }
         let target = min(max(0, page + delta), pageCount - 1)
-        if target != page { page = target; Settings.shared.tap() }
+        if target != page { page = target }
     }
 
     func launch(_ app: AppItem) {

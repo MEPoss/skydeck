@@ -46,7 +46,6 @@ final class Settings: ObservableObject {
     @Published var liveIcons: Bool { didSet { d.set(liveIcons, forKey: "liveIcons") } }
     @Published var showNames: Bool { didSet { d.set(showNames, forKey: "showNames") } }
     @Published var bigFolders: Bool { didSet { d.set(bigFolders, forKey: "bigFolders") } }
-    @Published var haptics: Bool { didSet { d.set(haptics, forKey: "haptics") } }
     @Published var loginError: String?
 
     private init() {
@@ -72,7 +71,6 @@ final class Settings: ObservableObject {
         liveIcons = flag("liveIcons", true)
         showNames = flag("showNames", true)
         bigFolders = flag("bigFolders", false)
-        haptics = flag("haptics", true)
     }
 
     var launchAtLogin: Bool {
@@ -87,10 +85,5 @@ final class Settings: ObservableObject {
             }
             objectWillChange.send()
         }
-    }
-
-    func tap() {
-        guard haptics else { return }
-        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
     }
 }

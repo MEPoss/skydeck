@@ -134,7 +134,6 @@ struct SettingsView: View {
             Toggle("Show app names", isOn: $settings.showNames)
             Toggle("Large folders with scrolling", isOn: $settings.bigFolders)
         }
-        Section { Toggle("Haptic feedback", isOn: $settings.haptics) }
     }
 
     @ViewBuilder private var backup: some View {
@@ -251,10 +250,9 @@ private struct LaunchpadPreview: View {
                             } else {
                                 folderIcon(slot.folder?.apps ?? [])
                             }
-                            if settings.showNames {
-                                Text(slot.folder?.name ?? slot.app.flatMap(model.app)?.name ?? "")
-                                    .font(.system(size: 5)).foregroundStyle(.white).lineLimit(1)
-                            }
+                            Text(slot.folder?.name ?? slot.app.flatMap(model.app)?.name ?? "")
+                                .font(.system(size: 5)).foregroundStyle(.white).lineLimit(1)
+                                .opacity(settings.showNames ? 1 : 0)
                         }
                     }
                 }
