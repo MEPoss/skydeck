@@ -22,7 +22,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <key>CFBundleIdentifier</key><string>org.example.skydeck</string>
 <key>CFBundleName</key><string>Skydeck</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.4.16</string>
+<key>CFBundleShortVersionString</key><string>0.4.17</string>
 <key>LSMinimumSystemVersion</key><string>26.0</string>
 <key>LSUIElement</key><true/>
 <key>CFBundleIconName</key><string>Skydeck</string>

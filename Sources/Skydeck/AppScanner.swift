@@ -45,7 +45,8 @@ enum IconCache {
     private static let cache = NSCache<NSString, NSImage>()
     static func icon(for item: AppItem) -> NSImage {
         if let hit = cache.object(forKey: item.id as NSString) { return hit }
-        let img = NSWorkspace.shared.icon(forFile: item.id)
+        // Safari is a link: asked for the link itself, macOS adds the alias arrow.
+        let img = NSWorkspace.shared.icon(forFile: item.url.resolvingSymlinksInPath().path)
         img.size = NSSize(width: 128, height: 128)
         cache.setObject(img, forKey: item.id as NSString)
         return img
