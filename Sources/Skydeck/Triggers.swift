@@ -42,6 +42,7 @@ final class HotCornerWatcher {
 final class PinchWatcher {
     static let shared = PinchWatcher()
     var action: () -> Void = {}
+    var spreadAction: () -> Void = {}   // the opposite gesture
 
     private typealias Callback = @convention(c) (UnsafeMutableRawPointer?, UnsafeMutableRawPointer?, Int32, Double, Int32) -> Int32
     private typealias CreateList = @convention(c) () -> Unmanaged<CFArray>?
@@ -93,9 +94,14 @@ final class PinchWatcher {
         let cy = points.map(\.1).reduce(0, +) / Float(count)
         let spread = points.map { hypot($0.0 - cx, $0.1 - cy) }.reduce(0, +) / Float(count)
         if startSpread == 0 { startSpread = spread }
-        if !fired && spread < startSpread * 0.7 {
+        // One gesture per touch: fingers closing opens, fingers opening closes.
+        guard !fired else { return }
+        if spread < startSpread * 0.7 {
             fired = true
             DispatchQueue.main.async { self.action() }
+        } else if spread > startSpread * 1.3 {
+            fired = true
+            DispatchQueue.main.async { self.spreadAction() }
         }
     }
 }

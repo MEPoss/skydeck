@@ -39,6 +39,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         corner.action = { [weak self] in self?.show() }
         corner.start()
         PinchWatcher.shared.action = { [weak self] in self?.show() }
+        PinchWatcher.shared.spreadAction = { [weak self] in self?.hide() }
         apply()
         // objectWillChange fires before the value changes, so apply on the next turn.
         changes = settings.objectWillChange.receive(on: DispatchQueue.main)
