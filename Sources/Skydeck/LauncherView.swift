@@ -88,6 +88,7 @@ struct LauncherView: View {
     @State private var drag: CGFloat = 0
     @State private var dragged: Dragged?
     @State private var lasso: CGRect?
+    @State private var onDock = false   // the system is dragging now, not us
     @State private var lassoBase: Set<String> = []
     @State private var turning: Task<Void, Never>?
 
@@ -219,6 +220,7 @@ struct LauncherView: View {
     private func dragging(_ grid: Grid, items: [Slot], panel: Panel) -> some Gesture {
         DragGesture(minimumDistance: 6, coordinateSpace: .named("launcher"))
             .onChanged { v in
+                if onDock { return }
                 if dragged == nil || dragged?.landing == true {
                     if let id = model.openFolder {
                         guard let folder = model.folder(id), let cell = panel.hit(v.startLocation) else { return }
@@ -262,6 +264,7 @@ struct LauncherView: View {
                     dragged = d
                     return
                 }
+                if handToDock(d) { return }
                 d.target = target(for: d.slot, at: v.location, grid: grid, items: items)
                 dragged = d
                 turnPage(at: v.location.x, width: grid.width)
@@ -269,6 +272,7 @@ struct LauncherView: View {
             .onEnded { v in
                 turning?.cancel()
                 turning = nil
+                if onDock { return }
                 if let d = dragged, d.folder != nil, !d.landing {
                     putBack(d, panel: panel)
                 } else if dragged == nil, model.openFolder != nil {
@@ -280,7 +284,7 @@ struct LauncherView: View {
                     lasso = nil
                 } else if let d = dragged, !d.landing {
                     drop(d, at: v.location, grid: grid, items: items)
-                } else {
+                } else if drag != 0 {
                     let predicted = v.predictedEndTranslation.width
                     withAnimation(Metrics.pageSpring) {
                         drag = 0
@@ -289,6 +293,20 @@ struct LauncherView: View {
                     }
                 }
             }
+    }
+
+    /// Over the Dock the drag becomes a system one. The grid layout stays as it was.
+    private func handToDock(_ d: Dragged) -> Bool {
+        guard settings.showDock, d.slot.folder == nil,
+              DockDrag.pointerIsOnDock(inset: model.dockInset) else { return false }
+        let urls = (d.group.isEmpty ? [d.slot.id] : d.group).compactMap { model.app($0)?.url }
+        guard DockDrag.shared.begin(urls, onEnd: { onDock = false }) else { return false }
+        onDock = true
+        turning?.cancel()
+        turning = nil
+        dragged = nil
+        if d.extracted { model.undo() }   // it only went through the grid on its way down
+        return true
     }
 
     /// Finder-like rubber band: dragging from an empty spot selects the apps it touches.
