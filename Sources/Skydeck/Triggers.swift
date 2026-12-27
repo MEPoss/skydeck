@@ -1,4 +1,5 @@
 import AppKit
+import IOKit
 
 /// Opens the launcher when the pointer reaches the chosen screen corner.
 final class HotCornerWatcher {
@@ -56,8 +57,33 @@ final class PinchWatcher {
     private var devices: [UnsafeMutableRawPointer] = []
     private var list: CFArray?
     private var running = false
+    private var arrivals: IONotificationPortRef?
     fileprivate var startSpread: Float = 0
     fileprivate var fired = false
+
+    /// macOS recreates the trackpad after sleep (and when one is connected), which silently
+    /// drops our callback: listen again every time one appears.
+    private func watchArrivals() {
+        guard arrivals == nil, let port = IONotificationPortCreate(kIOMainPortDefault) else { return }
+        arrivals = port
+        IONotificationPortSetDispatchQueue(port, .main)
+        let arrived: IOServiceMatchingCallback = { _, iterator in
+            PinchWatcher.drain(iterator)
+            guard PinchWatcher.shared.running else { return }
+            PinchWatcher.shared.setEnabled(false)
+            PinchWatcher.shared.setEnabled(true)
+        }
+        var iterator: io_iterator_t = 0
+        if IOServiceAddMatchingNotification(port, kIOFirstMatchNotification,
+                                            IOServiceMatching("AppleMultitouchDevice"),
+                                            arrived, nil, &iterator) == KERN_SUCCESS {
+            Self.drain(iterator)   // skips the ones already here and arms the notification
+        }
+    }
+
+    private static func drain(_ iterator: io_iterator_t) {
+        while case let service = IOIteratorNext(iterator), service != 0 { IOObjectRelease(service) }
+    }
 
     func setEnabled(_ on: Bool) {
         guard on != running,
@@ -67,6 +93,7 @@ final class PinchWatcher {
             dlsym(lib, name).map { unsafeBitCast($0, to: T.self) }
         }
         if on {
+            watchArrivals()
             guard let create = sym("MTDeviceCreateList", CreateList.self),
                   let register = sym("MTRegisterContactFrameCallback", Register.self),
                   let start = sym("MTDeviceStart", Start.self),
@@ -82,6 +109,7 @@ final class PinchWatcher {
         } else if let stop = sym("MTDeviceStop", Stop.self) {
             devices.forEach(stop)
             devices = []
+            startSpread = 0; fired = false; progress = 0
         }
         running = on
     }

@@ -163,13 +163,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if e.modifierFlags.contains(.command), e.charactersIgnoringModifiers == "z" {
                 self.model.undo(); return nil
             }
+            // There is no Edit menu in this app, so Cmd+A has to be sent by hand
+            // to the search field or the folder name.
+            if e.modifierFlags.contains(.command), e.charactersIgnoringModifiers == "a" {
+                NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: nil)
+                return nil
+            }
             if self.model.openFolder != nil {
-                // Inside a folder only Esc and Cmd+A are ours; the rest goes to the name field.
-                // There is no Edit menu in this app, so Cmd+A has to be sent by hand.
-                if e.modifierFlags.contains(.command), e.charactersIgnoringModifiers == "a" {
-                    NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: nil)
-                    return nil
-                }
+                // Inside a folder only Esc is ours; the rest goes to the name field.
                 if Int(e.keyCode) == kVK_Escape { self.model.openFolder = nil; return nil }
                 return e
             }

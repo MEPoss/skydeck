@@ -84,6 +84,7 @@ private struct Dragged {
     var landing = false
     var gone = false        // merged into a folder, or landed on another page
     var group: [String] = []   // the selected apps moving with it, itself included
+    var places: [String: CGPoint] = [:]   // where the rest of the group starts, then lands
     var folder: String?     // still inside this open folder
     var extracted = false   // taken out of a folder during this drag
 }
@@ -175,7 +176,10 @@ struct LauncherView: View {
                                panel: folderPanel(geo.size), scroll: $folderScroll)
                         .transition(.opacity.combined(with: .scale(scale: 0.92)))
                 }
-                if let dragged { floating(dragged) }
+                if let dragged {
+                    followers(dragged)
+                    floating(dragged)
+                }
             }
             .animation(.spring(response: 0.32, dampingFraction: 0.86), value: model.openFolder)
             .contentShape(Rectangle())
@@ -297,7 +301,7 @@ struct LauncherView: View {
                         }
                         dragged = Dragged(slot: items[i], grab: CGSize(width: c.x - v.startLocation.x,
                                                                         height: c.y - v.startLocation.y), center: c,
-                                          group: group)
+                                          group: group, places: places(of: group, in: items, grid: grid))
                     } else if searching {
                         drag = v.translation.width
                         return
@@ -413,6 +417,7 @@ struct LauncherView: View {
         dragged = d
         withAnimation(.spring(response: Metrics.landing, dampingFraction: 0.9)) {
             if let index, index / grid.per == grid.page { d.center = grid.center(index) }
+            d.places = places(of: d.group, in: model.slots, grid: grid)
             d.gone = goal?.zone == .onto || index.map { $0 / grid.per != grid.page } ?? true
             dragged = d
         } completion: {
@@ -450,6 +455,38 @@ struct LauncherView: View {
         }
     }
 
+    /// The cells of these apps on the page in view; a folder's cell for the apps inside it.
+    private func places(of ids: [String], in items: [Slot], grid: Grid) -> [String: CGPoint] {
+        var found: [String: CGPoint] = [:]
+        for id in ids {
+            if let i = items.firstIndex(where: { $0.id == id || $0.folder?.apps.contains(id) == true }),
+               i / grid.per == grid.page { found[id] = grid.center(i) }
+        }
+        return found
+    }
+
+    /// The rest of a group gathers behind the dragged icon and trails it a little.
+    private func followers(_ d: Dragged) -> some View {
+        ZStack {
+            ForEach(Array(d.group.filter { $0 != d.slot.id }.enumerated()), id: \.element) { n, id in
+                if let app = model.app(id) {
+                    let place = d.places[id]
+                    let side: CGFloat = n % 2 == 0 ? -1 : 1
+                    Follower(app: app, start: place ?? d.center,
+                             pose: d.landing
+                                ? .init(center: place ?? d.center, angle: 0,
+                                        scale: d.gone || place == nil ? 0.3 : 1,
+                                        opacity: d.gone || place == nil ? 0 : 1)
+                                : .init(center: CGPoint(x: d.center.x + side * 13, y: d.center.y - 9),
+                                        angle: Double(side) * 8, scale: 1, opacity: n < 2 ? 1 : 0),
+                             landing: d.landing)
+                        .zIndex(-Double(n))
+                }
+            }
+        }
+        .allowsHitTesting(false)
+    }
+
     @ViewBuilder private func floating(_ d: Dragged) -> some View {
         Group {
             if let folder = d.slot.folder {
@@ -457,20 +494,6 @@ struct LauncherView: View {
             } else if let path = d.slot.app, let app = model.app(path) {
                 AppCell(app: app, isNew: model.isNew(app),
                         size: d.folder != nil && settings.bigFolders ? Panel.bigIcon : Metrics.icon)
-            }
-        }
-        // A group travels as a small stack with its count.
-        .background {
-            if !d.landing {
-                ForEach(Array(d.group.filter { $0 != d.slot.id }.prefix(3).enumerated()), id: \.element) { n, id in
-                    if let app = model.app(id) {
-                        Image(nsImage: IconCache.icon(for: app))
-                            .resizable().frame(width: Metrics.icon, height: Metrics.icon)
-                            .rotationEffect(.degrees(n % 2 == 0 ? 7 : -7))
-                            .offset(x: CGFloat(n + 1) * 8, y: -9)
-                            .opacity(0.85)
-                    }
-                }
             }
         }
         .overlay(alignment: .topTrailing) {
@@ -505,7 +528,7 @@ struct LauncherView: View {
                                       onScreen: p == model.page, index: index, cols: cols, rows: rows),
                                       onScreen: p == model.page, index: index, cols: cols, rows: rows)
                                     // Its floating copy stands for it while it moves.
-                                    .opacity(dragged.map { $0.slot.id == slot.id || (!$0.landing && $0.group.contains(slot.id)) } == true ? 0 : 1)
+                                    .opacity(dragged.map { $0.slot.id == slot.id || $0.group.contains(slot.id) } == true ? 0 : 1)
                                     // No removal effect: it would play at the place the icon just left.
                                     .transition(.asymmetric(insertion: .scale(scale: 0.8).combined(with: .opacity),
                                                             removal: .identity))
@@ -534,6 +557,46 @@ struct LauncherView: View {
         }
         .padding(.horizontal, 12).padding(.vertical, 8)
         .opacity(pages > 1 ? 1 : 0)
+    }
+}
+
+/// An app of the dragged group. Its spring chases the pointer, so it always arrives a bit late.
+private struct Follower: View {
+    struct Pose: Equatable {
+        var center: CGPoint
+        var angle: Double, scale: CGFloat, opacity: Double
+    }
+
+    let app: AppItem
+    let pose: Pose
+    let landing: Bool
+    @State private var shown: Pose
+
+    init(app: AppItem, start: CGPoint, pose: Pose, landing: Bool) {
+        self.app = app
+        self.pose = pose
+        self.landing = landing
+        _shown = State(initialValue: Pose(center: start, angle: 0, scale: 1, opacity: 1))
+    }
+
+    var body: some View {
+        VStack(spacing: 2) {
+            Image(nsImage: IconCache.icon(for: app))
+                .resizable().frame(width: Metrics.icon, height: Metrics.icon)
+            CellLabel(text: app.name, isNew: false)
+                .opacity(landing ? 1 : 0)
+        }
+        .frame(width: Metrics.cellW, height: Metrics.cellH)
+        .rotationEffect(.degrees(shown.angle))
+        .scaleEffect(shown.scale)
+        .opacity(shown.opacity)
+        .position(shown.center)
+        .onAppear { chase() }
+        .onChange(of: pose) { chase() }
+    }
+
+    private func chase() {
+        withAnimation(.spring(response: landing ? Metrics.landing : 0.3, dampingFraction: 0.9)) { shown = pose }
     }
 }
 
