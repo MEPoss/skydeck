@@ -11,6 +11,7 @@ final class LauncherPanel: NSPanel {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let model = LauncherModel()
     private var panel: LauncherPanel!
+    private var menuBarCover: NSPanel?   // see coverMenuBar
     private var statusItem: NSStatusItem?
     private var hotKeyRef: EventHotKeyRef?
     private var visible = false
@@ -84,6 +85,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             host.bottomAnchor.constraint(equalTo: blur.bottomAnchor),
         ])
         panel.contentView = blur
+    }
+
+    /// With the Dock visible the launcher sits below it, so below the menu bar too, and macOS
+    /// cannot hide the menu bar while keeping the Dock. The same background is drawn over it.
+    private func coverMenuBar(on screen: NSScreen) {
+        guard settings.showDock else { return }
+        let cover = menuBarCover ?? NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
+                                            backing: .buffered, defer: false)
+        menuBarCover = cover
+        cover.level = .popUpMenu
+        cover.isOpaque = false
+        cover.backgroundColor = .clear
+        cover.hasShadow = false
+        cover.ignoresMouseEvents = true
+        cover.collectionBehavior = panel.collectionBehavior
+        let height = max(screen.frame.maxY - screen.visibleFrame.maxY, NSStatusBar.system.thickness,
+                         screen.safeAreaInsets.top)
+        cover.contentView = NSHostingView(rootView: MenuBarCover(model: model, size: screen.frame.size, height: height))
+        cover.setFrame(CGRect(x: screen.frame.minX, y: screen.frame.maxY - height,
+                              width: screen.frame.width, height: height), display: true)
+        cover.alphaValue = 0
+        cover.orderFront(nil)
     }
 
     private func buildStatusItem() {
@@ -214,6 +237,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.wallpaper = Wallpaper.blurred(for: screen)
         panel.setFrame(screen.frame, display: true)
         panel.alphaValue = 0
+        coverMenuBar(on: screen)
         panel.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         fade(to: 1, duration: 0.15)
@@ -233,6 +257,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSAnimationContext.runAnimationGroup { context in
             context.duration = duration
             panel.animator().alphaValue = alpha
+            menuBarCover?.animator().alphaValue = alpha
         }
     }
 
@@ -241,6 +266,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard visible else { return }
         model.spread = spread
         panel.alphaValue = 1 - 0.7 * spread
+        menuBarCover?.alphaValue = panel.alphaValue
     }
 
     private func endSpread(close: Bool) {
@@ -250,6 +276,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSAnimationContext.runAnimationGroup { c in
             c.duration = 0.2
             panel.animator().alphaValue = 1
+            menuBarCover?.animator().alphaValue = 1
         }
     }
 
@@ -264,6 +291,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.32) { [weak self] in
             guard let self, !self.visible else { return }
             self.panel.orderOut(nil)
+            self.menuBarCover?.orderOut(nil)
         }
     }
 }

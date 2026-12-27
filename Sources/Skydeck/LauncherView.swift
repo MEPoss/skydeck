@@ -118,6 +118,38 @@ private struct Grid {
     }
 }
 
+/// The blurred wallpaper behind everything.
+private struct Backdrop: View {
+    @ObservedObject var model: LauncherModel
+    let size: CGSize
+
+    var body: some View {
+        if let image = model.wallpaper {
+            Image(nsImage: image)
+                .resizable()
+                .frame(width: size.width, height: size.height)
+                .overlay(Color.black.opacity(0.45))
+                .allowsHitTesting(false)
+        }
+    }
+}
+
+/// The top strip of the launcher's background, drawn above the menu bar.
+struct MenuBarCover: View {
+    let model: LauncherModel
+    let size: CGSize
+    let height: CGFloat
+    @ObservedObject var settings = Settings.shared
+
+    var body: some View {
+        Backdrop(model: model, size: size)
+            .overlay(Color.black.opacity(settings.dimBackground ? 0.3 : 0))
+            .frame(width: size.width, height: height, alignment: .top)
+            .clipped()
+            .ignoresSafeArea()
+    }
+}
+
 struct LauncherView: View {
     @ObservedObject var model: LauncherModel
     @ObservedObject var settings = Settings.shared
@@ -187,7 +219,7 @@ struct LauncherView: View {
             .gesture(dragging(Grid(cols: cols, rows: rows, page: model.page, width: w), items: items,
                               panel: folderPanel(geo.size)))
             .coordinateSpace(.named("launcher"))
-            .background { background(size: geo.size) }
+            .background { Backdrop(model: model, size: geo.size) }
             .onAppear { model.setPageCount(pages) }
             .onChange(of: pages) { _, n in model.setPageCount(n) }
             .onChange(of: model.shown) { _, s in
@@ -201,16 +233,6 @@ struct LauncherView: View {
         var panel = Panel(screen: screen, big: settings.bigFolders, dockInset: model.dockInset)
         panel.scroll = folderScroll
         return panel
-    }
-
-    @ViewBuilder private func background(size: CGSize) -> some View {
-        if let image = model.wallpaper {
-            Image(nsImage: image)
-                .resizable()
-                .frame(width: size.width, height: size.height)
-                .overlay(Color.black.opacity(0.45))
-                .allowsHitTesting(false)
-        }
     }
 
     /// Fly-in: every icon starts pushed out from the centre of the grid and lands
