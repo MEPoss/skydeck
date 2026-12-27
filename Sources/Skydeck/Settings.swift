@@ -45,6 +45,7 @@ final class Settings: ObservableObject {
     @Published var showDock: Bool { didSet { d.set(showDock, forKey: "showDock") } }
     @Published var liveIcons: Bool { didSet { d.set(liveIcons, forKey: "liveIcons") } }
     @Published var showNames: Bool { didSet { d.set(showNames, forKey: "showNames") } }
+    @Published var bigFolders: Bool { didSet { d.set(bigFolders, forKey: "bigFolders") } }
     @Published var haptics: Bool { didSet { d.set(haptics, forKey: "haptics") } }
     @Published var loginError: String?
 
@@ -70,6 +71,7 @@ final class Settings: ObservableObject {
         showDock = flag("showDock", true)
         liveIcons = flag("liveIcons", true)
         showNames = flag("showNames", true)
+        bigFolders = flag("bigFolders", false)
         haptics = flag("haptics", true)
     }
 

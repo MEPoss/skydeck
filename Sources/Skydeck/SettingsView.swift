@@ -132,6 +132,7 @@ struct SettingsView: View {
             Toggle("Show Dock", isOn: $settings.showDock)
             Toggle("Show live icons", isOn: $settings.liveIcons)
             Toggle("Show app names", isOn: $settings.showNames)
+            Toggle("Large folders with scrolling", isOn: $settings.bigFolders)
         }
         Section { Toggle("Haptic feedback", isOn: $settings.haptics) }
     }

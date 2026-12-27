@@ -13,27 +13,63 @@ private enum Metrics {
 
 private enum DropZone { case before, onto, after }
 
-/// The open folder: a square panel with a 3 x 3 grid of apps.
+/// The open folder: a square with pages of 3 x 3 apps, or, in the large style,
+/// a wide panel whose grid scrolls vertically.
 private struct Panel {
-    static let side: CGFloat = 560
+    let big: Bool
     let frame: CGRect
+    let cols: Int
+    var scroll: CGFloat = 0
 
-    init(screen: CGSize) {
-        frame = CGRect(x: (screen.width - Self.side) / 2, y: (screen.height - Self.side) / 2 + 11,
-                       width: Self.side, height: Self.side)
+    static let header: CGFloat = 86   // the name, in the large panel
+    // The small panel: the same margin, 45 pt around the icons, on top and sides.
+    static let smallHeight: CGFloat = 580
+    static let smallGapX: CGFloat = 54
+    static let smallTop: CGFloat = 36
+    static let bigIcon: CGFloat = 96
+    static let bigCellH: CGFloat = 118
+    static let bigGapX: CGFloat = 38
+    static let bigGapY: CGFloat = 37
+
+    init(screen: CGSize, big: Bool, dockInset: CGFloat) {
+        self.big = big
+        if big {
+            let step = Metrics.cellW + Self.bigGapX
+            cols = min(7, max(3, Int((screen.width - 220) / step)))
+            let w = CGFloat(cols) * step - Self.bigGapX + 96
+            let h = min(780, screen.height - 160 - dockInset)
+            frame = CGRect(x: (screen.width - w) / 2, y: (screen.height - dockInset - h) / 2 + 11, width: w, height: h)
+        } else {
+            cols = 3
+            frame = CGRect(x: (screen.width - 560) / 2, y: (screen.height - Self.smallHeight) / 2 + 11,
+                           width: 560, height: Self.smallHeight)
+        }
     }
 
+    private var gapX: CGFloat { big ? Self.bigGapX : Self.smallGapX }
+    private var gapY: CGFloat { big ? Self.bigGapY : Metrics.gapY }
+    private var cellH: CGFloat { big ? Self.bigCellH : Metrics.cellH }
+
+    /// Where the apps are visible.
+    var viewport: CGRect {
+        big ? CGRect(x: frame.minX, y: frame.minY + Self.header, width: frame.width,
+                     height: frame.height - Self.header - 12) : frame
+    }
+
+    /// Centre of the app at `i`: its index in the folder, or in the page of a small one.
     func center(_ i: Int) -> CGPoint {
-        let left = frame.minX + (Self.side - 3 * Metrics.cellW - 2 * Metrics.gapX) / 2
-        return CGPoint(x: left + CGFloat(i % 3) * (Metrics.cellW + Metrics.gapX) + Metrics.cellW / 2,
-                       y: frame.minY + 26 + CGFloat(i / 3) * (Metrics.cellH + Metrics.gapY) + Metrics.cellH / 2)
+        let left = frame.minX + (frame.width - CGFloat(cols) * (Metrics.cellW + gapX) + gapX) / 2
+        let top = big ? viewport.minY + 10 - scroll : frame.minY + Self.smallTop
+        return CGPoint(x: left + CGFloat(i % cols) * (Metrics.cellW + gapX) + Metrics.cellW / 2,
+                       y: top + CGFloat(i / cols) * (cellH + gapY) + cellH / 2)
     }
 
-    /// The cell of the visible page under a point.
-    func hit(_ p: CGPoint) -> Int? {
-        (0..<9).first {
+    /// The app under a point, numbered as in `center`.
+    func hit(_ p: CGPoint, count: Int) -> Int? {
+        guard viewport.contains(p) else { return nil }
+        return (0..<(big ? count : 9)).first {
             let c = center($0)
-            return abs(p.x - c.x) <= Metrics.cellW / 2 && abs(p.y - c.y) <= Metrics.cellH / 2
+            return abs(p.x - c.x) <= Metrics.cellW / 2 && abs(p.y - c.y) <= cellH / 2
         }
     }
 }
@@ -89,6 +125,7 @@ struct LauncherView: View {
     @State private var dragged: Dragged?
     @State private var lasso: CGRect?
     @State private var onDock = false   // the system is dragging now, not us
+    @State private var folderScroll: CGFloat = 0   // of the large folder panel
     @State private var lassoBase: Set<String> = []
     @State private var turning: Task<Void, Never>?
 
@@ -134,7 +171,8 @@ struct LauncherView: View {
                         .allowsHitTesting(false)
                 }
                 if let id = model.openFolder, let folder = model.folder(id) {
-                    FolderView(model: model, folder: folder, hidden: dragged?.slot.app)
+                    FolderView(model: model, folder: folder, hidden: dragged?.slot.app,
+                               panel: folderPanel(geo.size), scroll: $folderScroll)
                         .transition(.opacity.combined(with: .scale(scale: 0.92)))
                 }
                 if let dragged { floating(dragged) }
@@ -143,7 +181,7 @@ struct LauncherView: View {
             .contentShape(Rectangle())
             // One gesture for the whole screen: it survives a page turn, a cell would not.
             .gesture(dragging(Grid(cols: cols, rows: rows, page: model.page, width: w), items: items,
-                              panel: Panel(screen: geo.size)))
+                              panel: folderPanel(geo.size)))
             .coordinateSpace(.named("launcher"))
             .background { background(size: geo.size) }
             .onAppear { model.setPageCount(pages) }
@@ -151,8 +189,14 @@ struct LauncherView: View {
             .onChange(of: model.shown) { _, s in
                 if s { focused = true } else { dragged = nil; lasso = nil; model.selection = []; turning?.cancel() }
             }
-            .onChange(of: model.openFolder) { _, f in if f == nil { focused = true } }
+            .onChange(of: model.openFolder) { _, f in folderScroll = 0; if f == nil { focused = true } }
         }
+    }
+
+    private func folderPanel(_ screen: CGSize) -> Panel {
+        var panel = Panel(screen: screen, big: settings.bigFolders, dockInset: model.dockInset)
+        panel.scroll = folderScroll
+        return panel
     }
 
     @ViewBuilder private func background(size: CGSize) -> some View {
@@ -233,9 +277,10 @@ struct LauncherView: View {
                 if onDock { return }
                 if dragged == nil || dragged?.landing == true {
                     if let id = model.openFolder {
-                        guard let folder = model.folder(id), let cell = panel.hit(v.startLocation) else { return }
+                        guard let folder = model.folder(id) else { return }
                         let apps = folder.apps.filter { model.app($0) != nil }
-                        let i = model.folderPage * LauncherModel.folderPageSize + cell
+                        guard let cell = panel.hit(v.startLocation, count: apps.count) else { return }
+                        let i = panel.big ? cell : model.folderPage * LauncherModel.folderPageSize + cell
                         guard i < apps.count else { return }
                         let c = panel.center(cell)
                         dragged = Dragged(slot: Slot(app: apps[i]), grab: CGSize(width: c.x - v.startLocation.x,
@@ -287,7 +332,7 @@ struct LauncherView: View {
                     putBack(d, panel: panel)
                 } else if dragged == nil, model.openFolder != nil {
                     // Swiping the panel with the pointer turns the folder's pages.
-                    if panel.frame.contains(v.startLocation), abs(v.translation.width) > 60 {
+                    if !panel.big, panel.frame.contains(v.startLocation), abs(v.translation.width) > 60 {
                         model.go(v.translation.width < 0 ? 1 : -1)
                     }
                 } else if lasso != nil {
@@ -382,7 +427,8 @@ struct LauncherView: View {
         d.landing = true
         dragged = d
         let apps = d.folder.flatMap(model.folder)?.apps.filter { model.app($0) != nil } ?? []
-        let cell = (apps.firstIndex(of: id) ?? 0) % LauncherModel.folderPageSize
+        let index = apps.firstIndex(of: id) ?? 0
+        let cell = panel.big ? index : index % LauncherModel.folderPageSize
         withAnimation(.spring(response: Metrics.landing, dampingFraction: 0.9)) {
             d.center = panel.center(cell)
             dragged = d
@@ -409,7 +455,8 @@ struct LauncherView: View {
             if let folder = d.slot.folder {
                 FolderCell(model: model, folder: folder)
             } else if let path = d.slot.app, let app = model.app(path) {
-                AppCell(app: app, isNew: model.isNew(app))
+                AppCell(app: app, isNew: model.isNew(app),
+                        size: d.folder != nil && settings.bigFolders ? Panel.bigIcon : Metrics.icon)
             }
         }
         // A group travels as a small stack with its count.
@@ -564,16 +611,17 @@ private struct CellLabel: View {
 private struct AppCell: View {
     let app: AppItem
     let isNew: Bool
+    var size = Metrics.icon
     @State private var hover = false
     @ObservedObject var settings = Settings.shared
 
     var body: some View {
         VStack(spacing: 2) {
-            IconView(app: app, size: Metrics.icon, live: settings.liveIcons)
+            IconView(app: app, size: size, live: settings.liveIcons)
                 .scaleEffect(hover ? 1.06 : 1)
             CellLabel(text: app.name, isNew: isNew)
         }
-        .frame(width: Metrics.cellW, height: Metrics.cellH)
+        .frame(width: Metrics.cellW, height: size + Metrics.cellH - Metrics.icon)
         .contentShape(Rectangle())
         .onHover { hover = $0 }
         .animation(.easeOut(duration: 0.15), value: hover)
@@ -624,7 +672,9 @@ private struct FolderView: View {
     @ObservedObject var model: LauncherModel
     let folder: Folder
     var hidden: String?     // the app being dragged
-    private let side = Panel.side
+    let panel: Panel
+    @Binding var scroll: CGFloat
+    private var side: CGFloat { panel.frame.width }
     @FocusState private var naming: Bool
 
     var body: some View {
@@ -633,47 +683,90 @@ private struct FolderView: View {
             // The grid behind is blurred by LauncherView, this only dims it a little.
             Color.black.opacity(0.08)
                 .onTapGesture { model.openFolder = nil }
+            if panel.big {
+                large.position(x: panel.frame.midX, y: panel.frame.midY)
+            } else {
+                paged
+            }
+        }
+    }
+
+    private var large: some View {
+        let shape = RoundedRectangle(cornerRadius: 44, style: .continuous)
+        return VStack(spacing: 0) {
+            nameField(size: 24, weight: .semibold)
+                .multilineTextAlignment(.center)
+                .frame(width: side - 72, height: Panel.header)
+            ScrollView(.vertical) {
+                LazyVGrid(columns: Array(repeating: GridItem(.fixed(Metrics.cellW), spacing: Panel.bigGapX),
+                                         count: panel.cols),
+                          spacing: Panel.bigGapY) {
+                    ForEach(folder.apps.compactMap(model.app)) { cell($0, size: Panel.bigIcon) }
+                }
+                .padding(.top, 10)
+                .padding(.bottom, 24)
+            }
+            .scrollIndicators(.never)
+            .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top }
+                action: { _, y in scroll = y }
+            .frame(width: side, height: panel.viewport.height)
+            .padding(.bottom, 12)
+        }
+        .frame(width: side, height: panel.frame.height)
+        .background(.black.opacity(0.2), in: shape)
+        .contentShape(shape)
+        .clipShape(shape)
+        .glassEffect(.clear, in: shape)
+    }
+
+    private var paged: some View {
             HStack(spacing: 0) {
                 ForEach(0..<model.folderPages(folder), id: \.self) { page($0) }
             }
             .frame(width: side, alignment: .leading)
             .offset(x: -CGFloat(model.folderPage) * side)
             .animation(Metrics.pageSpring, value: model.folderPage)
-            .frame(width: side, height: side)
+            .frame(width: side, height: Panel.smallHeight)
             .contentShape(Rectangle())
             .overlay(alignment: .bottom) { dots.padding(.bottom, 14) }
             .clipShape(RoundedRectangle(cornerRadius: 80, style: .continuous))
             .glassEffect(.clear, in: RoundedRectangle(cornerRadius: 80, style: .continuous))
             // The name sits above the panel, aligned to its left side.
             .overlay(alignment: .topLeading) {
-                TextField("Folder", text: Binding(
-                    get: { folder.name },
-                    set: { model.rename(folder.id, to: $0) }))
-                    .textFieldStyle(.plain)
-                    .focused($naming)
-                    .onAppear { if model.renaming { naming = true; model.renaming = false } }
-                    .font(.system(size: 46, weight: .bold))
-                    .foregroundStyle(.white)
-                    .frame(width: side - 72)
-                    .padding(.leading, 36)
-                    .offset(y: -102)
+                nameField(size: 46, weight: .bold)
+                    .frame(width: side - 90)
+                    .padding(.leading, 45)
+                    .offset(y: -74)
             }
             .offset(y: 11)
-        }
     }
+
+    private func nameField(size: CGFloat, weight: Font.Weight) -> some View {
+        TextField("Folder", text: Binding(
+            get: { folder.name },
+            set: { model.rename(folder.id, to: $0) }))
+            .textFieldStyle(.plain)
+            .focused($naming)
+            .onAppear { if model.renaming { naming = true; model.renaming = false } }
+            .font(.system(size: size, weight: weight))
+            .foregroundStyle(.white)
+    }
+
+    private func cell(_ app: AppItem, size: CGFloat) -> some View {
+        AppCell(app: app, isNew: model.isNew(app), size: size)
+            .onTapGesture { model.launch(app) }
+            .opacity(hidden == app.id ? 0 : 1)
+    }
+
     private func page(_ index: Int) -> some View {
         let size = LauncherModel.folderPageSize
         let apps = Array(folder.apps.compactMap(model.app).dropFirst(index * size).prefix(size))
-        return LazyVGrid(columns: Array(repeating: GridItem(.fixed(Metrics.cellW), spacing: Metrics.gapX), count: 3),
+        return LazyVGrid(columns: Array(repeating: GridItem(.fixed(Metrics.cellW), spacing: Panel.smallGapX), count: 3),
                          spacing: Metrics.gapY) {
-            ForEach(apps) { app in
-                AppCell(app: app, isNew: model.isNew(app))
-                    .onTapGesture { model.launch(app) }
-                    .opacity(hidden == app.id ? 0 : 1)
-            }
+            ForEach(apps) { cell($0, size: Metrics.icon) }
         }
-        .padding(.top, 26)
-        .frame(width: side, height: side, alignment: .top)
+        .padding(.top, Panel.smallTop)
+        .frame(width: side, height: Panel.smallHeight, alignment: .top)
     }
 
     private var dots: some View {

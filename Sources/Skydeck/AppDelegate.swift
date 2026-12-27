@@ -148,6 +148,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func installMonitors() {
         NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] e in
             guard let self, self.visible else { return e }
+            if Settings.shared.bigFolders && self.model.openFolder != nil { return e }
             self.model.scroll(e)
             return nil
         }
