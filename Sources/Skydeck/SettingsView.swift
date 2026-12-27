@@ -229,22 +229,21 @@ enum AppInfo {
 private struct LaunchpadPreview: View {
     @ObservedObject var model: LauncherModel
     @ObservedObject var settings: Settings
+    @State private var wallpaper: NSImage?
 
     var body: some View {
         ZStack {
             // As an overlay the wallpaper cannot widen the layout, whatever its size.
             Color.gray.overlay {
-                if let screen = NSScreen.main,
-                   let url = NSWorkspace.shared.desktopImageURL(for: screen),
-                   let image = NSImage(contentsOf: url) {
-                    Image(nsImage: image).resizable().scaledToFill().blur(radius: 8)
+                if let wallpaper {
+                    Image(nsImage: wallpaper).resizable().scaledToFill().blur(radius: 8)
                 }
             }
             .clipped()
             if settings.dimBackground { Color.black.opacity(0.3) }
             VStack(spacing: 8) {
                 LazyVGrid(columns: Array(repeating: GridItem(.fixed(36), spacing: 10), count: 7), spacing: 7) {
-                    ForEach(model.slots.prefix(28)) { slot in
+                    ForEach(model.slots.prefix(35)) { slot in   // 7 x 5, like the launcher
                         VStack(spacing: 2) {
                             if let id = slot.app, let app = model.app(id) {
                                 IconView(app: app, size: 26, live: settings.liveIcons)
@@ -259,9 +258,9 @@ private struct LaunchpadPreview: View {
                     }
                 }
             }
-            .padding(.bottom, 18)
+            .padding(.bottom, 22)
         }
-        .frame(height: 220)
+        .frame(height: 250)
         .frame(maxWidth: .infinity)
         // Before the clip, so the Dock rises from below the preview's edge.
         .overlay(alignment: .bottom) {
@@ -273,6 +272,11 @@ private struct LaunchpadPreview: View {
         }
         .animation(.spring(response: 0.35, dampingFraction: 0.85), value: settings.showDock)
         .clipShape(RoundedRectangle(cornerRadius: 14))
+        .onAppear {
+            if let screen = NSScreen.main, let url = NSWorkspace.shared.desktopImageURL(for: screen) {
+                wallpaper = NSImage(contentsOf: url)
+            }
+        }
     }
 
     private func folderIcon(_ apps: [String]) -> some View {
