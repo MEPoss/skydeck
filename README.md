@@ -2,7 +2,7 @@
 
 An open source launcher for macOS, built for research. It brings back a full-screen grid of apps in the spirit of Launchpad.
 
-Skydeck is an independent rewrite inspired by [Starbow](https://starbow.app). It is not affiliated with Starbow or Apple, and it uses none of their code, icons or text.
+Skydeck is an independent project, not affiliated with Apple.
 
 ## Features
 
