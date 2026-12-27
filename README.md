@@ -1,8 +1,14 @@
+<p align="center"><img src="docs/icon.png" width="128" alt="Skydeck icon"></p>
+
 # Skydeck
 
 An open source launcher for macOS, built for research. It brings back a full-screen grid of apps in the spirit of Launchpad.
 
 Skydeck is an independent project, not affiliated with Apple.
+
+![The Skydeck grid](docs/launcher.png)
+
+<p align="center"><img src="docs/settings.png" width="560" alt="Skydeck settings"></p>
 
 ## Features
 
