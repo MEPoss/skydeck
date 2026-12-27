@@ -13,6 +13,31 @@ private enum Metrics {
 
 private enum DropZone { case before, onto, after }
 
+/// The open folder: a square panel with a 3 x 3 grid of apps.
+private struct Panel {
+    static let side: CGFloat = 560
+    let frame: CGRect
+
+    init(screen: CGSize) {
+        frame = CGRect(x: (screen.width - Self.side) / 2, y: (screen.height - Self.side) / 2 + 11,
+                       width: Self.side, height: Self.side)
+    }
+
+    func center(_ i: Int) -> CGPoint {
+        let left = frame.minX + (Self.side - 3 * Metrics.cellW - 2 * Metrics.gapX) / 2
+        return CGPoint(x: left + CGFloat(i % 3) * (Metrics.cellW + Metrics.gapX) + Metrics.cellW / 2,
+                       y: frame.minY + 26 + CGFloat(i / 3) * (Metrics.cellH + Metrics.gapY) + Metrics.cellH / 2)
+    }
+
+    /// The cell of the visible page under a point.
+    func hit(_ p: CGPoint) -> Int? {
+        (0..<9).first {
+            let c = center($0)
+            return abs(p.x - c.x) <= Metrics.cellW / 2 && abs(p.y - c.y) <= Metrics.cellH / 2
+        }
+    }
+}
+
 /// An icon being dragged. It is drawn by us, not by the system drag and drop, so
 /// that on release it can glide from under the pointer straight to its place.
 private struct Dragged {
@@ -23,6 +48,8 @@ private struct Dragged {
     var landing = false
     var gone = false        // merged into a folder, or landed on another page
     var group: [String] = []   // the selected apps moving with it, itself included
+    var folder: String?     // still inside this open folder
+    var extracted = false   // taken out of a folder during this drag
 }
 
 private struct Grid {
@@ -105,17 +132,17 @@ struct LauncherView: View {
                         .position(x: lasso.midX, y: lasso.midY)
                         .allowsHitTesting(false)
                 }
-                if let dragged { floating(dragged) }
                 if let id = model.openFolder, let folder = model.folder(id) {
-                    FolderView(model: model, folder: folder)
+                    FolderView(model: model, folder: folder, hidden: dragged?.slot.app)
                         .transition(.opacity.combined(with: .scale(scale: 0.92)))
                 }
+                if let dragged { floating(dragged) }
             }
             .animation(.spring(response: 0.32, dampingFraction: 0.86), value: model.openFolder)
             .contentShape(Rectangle())
             // One gesture for the whole screen: it survives a page turn, a cell would not.
-            .gesture(dragging(Grid(cols: cols, rows: rows, page: model.page, width: w), items: items),
-                     isEnabled: model.openFolder == nil)
+            .gesture(dragging(Grid(cols: cols, rows: rows, page: model.page, width: w), items: items,
+                              panel: Panel(screen: geo.size)))
             .coordinateSpace(.named("launcher"))
             .background { background(size: geo.size) }
             .onAppear { model.setPageCount(pages) }
@@ -189,11 +216,20 @@ struct LauncherView: View {
         .help("Settings")
     }
 
-    private func dragging(_ grid: Grid, items: [Slot]) -> some Gesture {
+    private func dragging(_ grid: Grid, items: [Slot], panel: Panel) -> some Gesture {
         DragGesture(minimumDistance: 6, coordinateSpace: .named("launcher"))
             .onChanged { v in
                 if dragged == nil || dragged?.landing == true {
-                    if !searching, let i = grid.hit(v.startLocation, count: items.count) {
+                    if let id = model.openFolder {
+                        guard let folder = model.folder(id), let cell = panel.hit(v.startLocation) else { return }
+                        let apps = folder.apps.filter { model.app($0) != nil }
+                        let i = model.folderPage * LauncherModel.folderPageSize + cell
+                        guard i < apps.count else { return }
+                        let c = panel.center(cell)
+                        dragged = Dragged(slot: Slot(app: apps[i]), grab: CGSize(width: c.x - v.startLocation.x,
+                                                                                 height: c.y - v.startLocation.y),
+                                          center: c, folder: id)
+                    } else if !searching, let i = grid.hit(v.startLocation, count: items.count) {
                         let c = grid.center(i)
                         // Grabbing a selected app takes the whole selection along.
                         var group: [String] = []
@@ -215,6 +251,17 @@ struct LauncherView: View {
                 }
                 guard var d = dragged else { return }
                 d.center = CGPoint(x: v.location.x + d.grab.width, y: v.location.y + d.grab.height)
+                if d.folder != nil {
+                    // Leaving the panel takes the app out and closes the folder; the drag goes on.
+                    if !panel.frame.contains(v.location) {
+                        model.removeFromOpenFolder(d.slot.id)
+                        model.openFolder = nil
+                        d.folder = nil
+                        d.extracted = true
+                    }
+                    dragged = d
+                    return
+                }
                 d.target = target(for: d.slot, at: v.location, grid: grid, items: items)
                 dragged = d
                 turnPage(at: v.location.x, width: grid.width)
@@ -222,7 +269,14 @@ struct LauncherView: View {
             .onEnded { v in
                 turning?.cancel()
                 turning = nil
-                if lasso != nil {
+                if let d = dragged, d.folder != nil, !d.landing {
+                    putBack(d, panel: panel)
+                } else if dragged == nil, model.openFolder != nil {
+                    // Swiping the panel with the pointer turns the folder's pages.
+                    if panel.frame.contains(v.startLocation), abs(v.translation.width) > 60 {
+                        model.go(v.translation.width < 0 ? 1 : -1)
+                    }
+                } else if lasso != nil {
                     lasso = nil
                 } else if let d = dragged, !d.landing {
                     drop(d, at: v.location, grid: grid, items: items)
@@ -269,6 +323,8 @@ struct LauncherView: View {
         var d = d
         let id = d.slot.id
         let goal = target(for: d.slot, at: p, grid: grid, items: items)
+        let before = model.slots
+        defer { if d.extracted && model.slots != before { model.mergeUndo() } }
         if let goal {
             if d.group.count > 1 {
                 if goal.zone == .onto { model.group(d.group, onto: goal.id) }
@@ -285,6 +341,22 @@ struct LauncherView: View {
         withAnimation(.spring(response: Metrics.landing, dampingFraction: 0.9)) {
             if let index, index / grid.per == grid.page { d.center = grid.center(index) }
             d.gone = goal?.zone == .onto || index.map { $0 / grid.per != grid.page } ?? true
+            dragged = d
+        } completion: {
+            if dragged?.landing == true && dragged?.slot.id == id { dragged = nil }
+        }
+    }
+
+    /// Released inside the folder: the icon glides back to where it was.
+    private func putBack(_ d: Dragged, panel: Panel) {
+        var d = d
+        let id = d.slot.id
+        d.landing = true
+        dragged = d
+        let apps = d.folder.flatMap(model.folder)?.apps.filter { model.app($0) != nil } ?? []
+        let cell = (apps.firstIndex(of: id) ?? 0) % LauncherModel.folderPageSize
+        withAnimation(.spring(response: Metrics.landing, dampingFraction: 0.9)) {
+            d.center = panel.center(cell)
             dragged = d
         } completion: {
             if dragged?.landing == true && dragged?.slot.id == id { dragged = nil }
@@ -522,20 +594,16 @@ private struct FolderCell: View {
 private struct FolderView: View {
     @ObservedObject var model: LauncherModel
     let folder: Folder
-    private let side: CGFloat = 560
+    var hidden: String?     // the app being dragged
+    private let side = Panel.side
     @FocusState private var naming: Bool
 
     var body: some View {
         ZStack {
-            // Click outside closes; dropping an app outside takes it out.
+            // Click outside closes.
             // The grid behind is blurred by LauncherView, this only dims it a little.
             Color.black.opacity(0.08)
                 .onTapGesture { model.openFolder = nil }
-                .dropDestination(for: String.self) { ids, _ in
-                    guard let id = ids.first else { return false }
-                    model.removeFromOpenFolder(id)
-                    return true
-                }
             HStack(spacing: 0) {
                 ForEach(0..<model.folderPages(folder), id: \.self) { page($0) }
             }
@@ -544,14 +612,8 @@ private struct FolderView: View {
             .animation(Metrics.pageSpring, value: model.folderPage)
             .frame(width: side, height: side)
             .contentShape(Rectangle())
-            // Swiping with the pointer pages too; trackpad scrolling is handled by the model.
-            .gesture(DragGesture(minimumDistance: 30).onEnded { v in
-                if abs(v.translation.width) > 60 { model.go(v.translation.width < 0 ? 1 : -1) }
-            })
             .overlay(alignment: .bottom) { dots.padding(.bottom, 14) }
             .clipShape(RoundedRectangle(cornerRadius: 80, style: .continuous))
-            // Drops on the panel itself must not remove the app.
-            .dropDestination(for: String.self) { _, _ -> Bool in false }
             .glassEffect(.clear, in: RoundedRectangle(cornerRadius: 80, style: .continuous))
             // The name sits above the panel, aligned to its left side.
             .overlay(alignment: .topLeading) {
@@ -578,7 +640,7 @@ private struct FolderView: View {
             ForEach(apps) { app in
                 AppCell(app: app, isNew: model.isNew(app))
                     .onTapGesture { model.launch(app) }
-                    .draggable(app.id)
+                    .opacity(hidden == app.id ? 0 : 1)
             }
         }
         .padding(.top, 26)

@@ -84,6 +84,9 @@ final class LauncherModel: ObservableObject {
         Settings.shared.tap()
     }
 
+    /// Leaving a folder and dropping somewhere is one movement for Cmd+Z.
+    func mergeUndo() { _ = history.popLast() }
+
     func combine(_ app: String, onto target: String) {
         remember(unless: Layout.combine(slots, app: app, onto: target, newID: "preview"))
         // Animated: the folder grows in place and the other apps slide to close the gap.
@@ -126,7 +129,9 @@ final class LauncherModel: ObservableObject {
     func removeFromOpenFolder(_ app: String) {
         guard let id = openFolder else { return }
         remember(unless: Layout.remove(slots, app: app, from: id))
-        slots = Layout.remove(slots, app: app, from: id)
+        withAnimation(.spring(response: 0.4, dampingFraction: 0.86)) {
+            slots = Layout.remove(slots, app: app, from: id)
+        }
         if let left = folder(id) { folderPage = min(folderPage, folderPages(left) - 1) }
         else { openFolder = nil }
     }
