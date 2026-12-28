@@ -1,13 +1,18 @@
 #!/bin/bash
 # Compila e crea Skydeck.app in questa cartella.
+# Uso: ./build.sh (Apple silicon) oppure ./build.sh intel (crea Skydeck-Intel.dmg, senza toccare gli altri file)
 set -e
 VERSION=0.5.0
 cd "$(dirname "$0")"
-swift build -c release
-APP=Skydeck.app
+if [ "$1" = intel ]; then
+  ARCH=x86_64; SCRATCH=.build/intel; APP=$SCRATCH/app/Skydeck.app; DMG=Skydeck-Intel.dmg; FEED=appcast-intel.xml
+else
+  ARCH=arm64; SCRATCH=.build; APP=Skydeck.app; DMG=Skydeck.dmg; FEED=appcast.xml
+fi
+swift build -c release --arch $ARCH --scratch-path $SCRATCH
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS"
-cp .build/release/Skydeck "$APP/Contents/MacOS/Skydeck"
+cp $SCRATCH/release/Skydeck "$APP/Contents/MacOS/Skydeck"
 mkdir -p "$APP/Contents/Resources"
 cp Resources/* "$APP/Contents/Resources/"
 # L'icona (Icon Composer) va compilata con actool, che sta dentro Xcode.
@@ -25,7 +30,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>$VERSION</string>
 <key>CFBundleVersion</key><string>$VERSION</string>
-<key>SUFeedURL</key><string>https://github.com/MEPoss/skydeck/releases/latest/download/appcast.xml</string>
+<key>SUFeedURL</key><string>https://github.com/MEPoss/skydeck/releases/latest/download/$FEED</string>
 <key>SUPublicEDKey</key><string>pGTqcac+VL5gENIVrwPAyhLH0ovhko+pypt5ICD4xJM=</string>
 <key>SUEnableAutomaticChecks</key><true/>
 <key>SUVerifyUpdateBeforeExtraction</key><true/>
@@ -35,10 +40,10 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <key>CFBundleIconFile</key><string>Skydeck</string>
 </dict></plist>
 PLIST
-# Sparkle, per gli aggiornamenti: solo arm64 e senza i servizi per le app in sandbox.
+# Sparkle, per gli aggiornamenti: solo il processore scelto e senza i servizi per le app in sandbox.
 FW="$APP/Contents/Frameworks/Sparkle.framework"
 mkdir -p "$APP/Contents/Frameworks"
-ditto --arch arm64 .build/artifacts/sparkle/Sparkle/Sparkle.xcframework/macos-arm64_x86_64/Sparkle.framework "$FW"
+ditto --arch $ARCH $SCRATCH/artifacts/sparkle/Sparkle/Sparkle.xcframework/macos-arm64_x86_64/Sparkle.framework "$FW"
 rm -rf "$FW/XPCServices" "$FW/Versions/B/XPCServices"
 codesign --force --sign - "$FW/Versions/B/Autoupdate"
 codesign --force --sign - "$FW/Versions/B/Updater.app"
@@ -47,6 +52,6 @@ codesign --force --sign - "$APP"
 STAGE=$(mktemp -d)
 cp -R "$APP" "$STAGE/"
 ln -s /Applications "$STAGE/Applications"
-hdiutil create -quiet -volname Skydeck -srcfolder "$STAGE" -ov -format UDZO Skydeck.dmg
+hdiutil create -quiet -volname Skydeck -srcfolder "$STAGE" -ov -format UDZO $DMG
 rm -rf "$STAGE"
-echo "Creati: $(pwd)/$APP e $(pwd)/Skydeck.dmg"
+echo "Creati: $(pwd)/$APP e $(pwd)/$DMG"

@@ -21,11 +21,11 @@ Skydeck is an independent project, not affiliated with Apple.
 
 ## Requirements
 
-macOS 26 or later, on a Mac with Apple silicon.
+macOS 26 or later, on a Mac with Apple silicon or Intel.
 
 ## Install
 
-1. Download `Skydeck.dmg` from the latest release.
+1. From the latest release, download `Skydeck.dmg` for Apple silicon or `Skydeck-Intel.dmg` for Intel.
 2. Drag Skydeck into Applications.
 3. The app is not notarized by Apple, so macOS blocks the first launch. Open **System Settings > Privacy & Security** and click **Open Anyway**.
 
@@ -40,7 +40,8 @@ Once a day Skydeck asks GitHub whether there is a newer version. As with any vis
 You need Xcode.
 
 ```bash
-./build.sh
+./build.sh        # Apple silicon
+./build.sh intel  # Intel
 ```
 
 ## License
