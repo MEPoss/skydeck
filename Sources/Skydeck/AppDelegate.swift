@@ -8,9 +8,34 @@ final class LauncherPanel: NSPanel {
     override var canBecomeMain: Bool { true }
 }
 
+/// The launcher drawn as a window.
+enum LauncherWindow {
+    static let radius: CGFloat = 32
+    static func frame(on screen: NSScreen) -> CGRect {
+        let room = screen.visibleFrame
+        let size = CGSize(width: min(960, room.width - 60), height: min(740, room.height - 40))
+        return CGRect(x: room.midX - size.width / 2, y: room.midY - size.height / 2,
+                      width: size.width, height: size.height).integral
+    }
+    /// Rounds the blur: the middle stretches, the corners do not.
+    static let mask: NSImage = {
+        let side = radius * 2 + 1
+        let image = NSImage(size: NSSize(width: side, height: side), flipped: false) { rect in
+            NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
+            return true
+        }
+        image.capInsets = NSEdgeInsets(top: radius, left: radius, bottom: radius, right: radius)
+        image.resizingMode = .stretch
+        return image
+    }()
+}
+
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let model = LauncherModel()
     private var panel: LauncherPanel!
+    private let blur = NSVisualEffectView()
+    private var screen: NSScreen?
+    private var placed: (mode: DisplayMode, dock: Bool)?   // what place() last used
     private var menuBarCover: NSPanel?   // see coverMenuBar
     private var statusItem: NSStatusItem?
     private var hotKeyRef: EventHotKeyRef?
@@ -21,6 +46,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var idleTimer: Timer?
     private var changes: AnyCancellable?
     private var openedBefore = false
+    private var restarting = false
+    private var shownIcon = AppIcon.standard
     private var terminateSignal: DispatchSourceSignal?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -36,6 +63,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         installHotKeyHandler()
         installMonitors()
         model.onSettings = { [weak self] in self?.openSettings() }
+        model.onRestart = { [weak self] in self?.restart() }
+        model.onPreviewClick = { [weak self] in self?.settingsWindow?.close() }
+        Updates.shared.willCheck = { [weak self] in self?.hide() }
         corner.action = { [weak self] in self?.show() }
         corner.start()
         PinchWatcher.shared.action = { [weak self] in self?.show() }
@@ -57,13 +87,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        DockReveal.restore()
+        // On a restart hide() already did, and by now the Dock may be the new copy's.
+        if !restarting { DockReveal.restore() }
     }
 
     // Double-clicking the icon again while already running.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         show()
         return false
+    }
+
+    // Only asked for when the Dock tile is on.
+    func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
+        model.refresh()
+        return DockMenu.make(settings.dockMenu, slots: model.slots, recent: model.recent, app: model.app,
+                             target: self, action: #selector(openFromDock))
+    }
+
+    @objc private func openFromDock(_ item: NSMenuItem) {
+        guard let id = item.representedObject as? String, let app = model.app(id) else { return }
+        model.launch(app)
     }
 
     private func buildPanel() {
@@ -75,8 +118,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.hasShadow = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
 
-        let blur = NSVisualEffectView()
-        blur.material = .fullScreenUI
         blur.blendingMode = .behindWindow
         blur.state = .active
         let host = NSHostingView(rootView: LauncherView(model: model))
@@ -163,32 +204,66 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // Changing policy can drop focus; bring the settings window back.
             if settingsWindow?.isVisible == true { NSApp.activate(ignoringOtherApps: true) }
         }
+        if shownIcon != settings.appIcon {
+            shownIcon = settings.appIcon
+            settings.appIcon.apply()
+        }
         PinchWatcher.shared.setEnabled(settings.pinch)
+        if visible, let placed, placed != (settings.displayMode, settings.showDock) {
+            place()
+            panel.alphaValue = 1
+            menuBarCover?.alphaValue = 1
+        }
     }
 
+    /// The launcher stays open behind, so every change shows at once.
     @objc func openSettings() {
-        hide()
         if settingsWindow == nil {
-            settingsWindow = SettingsWindow.make(model: model) { [weak self] recording in
+            let window = SettingsWindow.make(model: model) { [weak self] recording in
                 guard let self else { return }
                 self.registerHotKey(recording ? nil : self.settings.shortcut)
             }
+            settingsWindow = window
+            let center = NotificationCenter.default
+            center.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { [weak self] _ in
+                self?.hide()
+            }
+            center.addObserver(forName: NSWindow.didBecomeKeyNotification, object: window, queue: .main) { [weak self] _ in
+                self?.present(preview: true)
+            }
         }
+        present(preview: true)
         settingsWindow?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
 
+    private func restart() {
+        hide()
+        restarting = true
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.createsNewApplicationInstance = true
+        NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: configuration) { _, error in
+            DispatchQueue.main.async {
+                // If it failed, better the old one than none.
+                if error == nil { NSApp.terminate(nil) } else { self.restarting = false }
+            }
+        }
+    }
+
     private func installMonitors() {
         NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] e in
-            guard let self, self.visible else { return e }
-            if Settings.shared.bigFolders && self.model.openFolder != nil { return e }
+            guard let self, self.visible, !self.model.previewing else { return e }
+            if self.model.openFolder != nil ? self.settings.bigFolders : self.settings.browsing == .scroll { return e }
             self.model.scroll(e)
             return nil
         }
         NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
-            guard let self, self.visible else { return e }
+            guard let self, self.visible, !self.model.previewing else { return e }
             if e.modifierFlags.contains(.command), e.charactersIgnoringModifiers == "z" {
                 self.model.undo(); return nil
+            }
+            if e.modifierFlags.contains(.command), e.charactersIgnoringModifiers == "q" {
+                NSApp.terminate(nil); return nil
             }
             // There is no Edit menu in this app, so Cmd+A has to be sent by hand
             // to the search field or the folder name.
@@ -221,40 +296,73 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func show() {
         guard !visible else { return }
+        present(preview: false)
+    }
+
+    /// Opens the launcher, or shows it behind the settings.
+    private func present(preview: Bool) {
+        guard !visible || model.previewing != preview else { return }
+        let opening = !visible
         visible = true
-        model.refresh()
-        model.spread = 0
-        model.query = ""
-        model.page = 0
+        model.previewing = preview
         model.openFolder = nil
-        let mouse = NSEvent.mouseLocation
-        let pointed = NSScreen.screens.first { $0.frame.contains(mouse) }
-        let screen = (settings.openOn == .pointer ? pointed : NSScreen.screens.first) ?? NSScreen.main!
-        // Below the Dock's window level when the Dock should stay visible.
-        panel.level = settings.showDock
-            ? NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.dockWindow)) - 1) : .popUpMenu
-        let revealed = settings.showDock ? DockReveal.show() : nil
-        model.dockInset = revealed
-            ?? (settings.showDock ? screen.visibleFrame.minY - screen.frame.minY : 0)
-        model.zoom = settings.flyIn == .always || (settings.flyIn == .firstOpen && !openedBefore)
-        openedBefore = true
-        model.wallpaper = Wallpaper.blurred(for: screen)
-        panel.setFrame(screen.frame, display: true)
-        panel.alphaValue = 0
-        coverMenuBar(on: screen)
-        panel.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        model.selection = []
+        model.query = ""
+        if opening {
+            model.refresh()
+            model.spread = 0
+            model.page = 0
+            let mouse = NSEvent.mouseLocation
+            let pointed = NSScreen.screens.first { $0.frame.contains(mouse) }
+            screen = (settings.openOn == .pointer ? pointed : NSScreen.screens.first) ?? NSScreen.main!
+            model.zoom = !preview && (settings.flyIn == .always || (settings.flyIn == .firstOpen && !openedBefore))
+            if !preview { openedBefore = true }
+            panel.alphaValue = 0
+        }
+        place()
+        if preview {
+            panel.orderFront(nil)
+        } else {
+            panel.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+        }
         fade(to: 1, duration: 0.15)
         // A short delay lets the zoomed-out state be drawn before it animates.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
             if self.visible { self.model.shown = true }
         }
+        idleTimer?.invalidate()
+        guard !preview else { return }
         idleTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
             guard let self, self.settings.closeAfter > 0 else { return }
             let idle = CGEventSource.secondsSinceLastEventType(
                 .combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
             if idle > Double(self.settings.closeAfter) { self.hide() }
         }
+    }
+
+    /// Frame, level and background, for the whole screen or the window.
+    private func place() {
+        guard let screen else { return }
+        let windowed = settings.displayMode == .window, preview = model.previewing
+        placed = (settings.displayMode, settings.showDock)
+        let overDock = settings.showDock && !windowed
+        // The settings and their pop-up menus go above the launcher; so do the Dock and the menu bar.
+        // Otherwise it is above everything, or just below the Dock when that should stay visible.
+        panel.level = preview ? .floating
+            : overDock ? NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.dockWindow)) - 1) : .popUpMenu
+        settingsWindow?.level = preview ? NSWindow.Level(rawValue: NSWindow.Level.floating.rawValue + 1) : .normal
+        var revealed: CGFloat?
+        if overDock && !preview { revealed = DockReveal.show() } else { DockReveal.restore() }
+        model.dockInset = !overDock ? 0 : revealed ?? screen.visibleFrame.minY - screen.frame.minY
+        model.windowed = windowed
+        model.wallpaper = windowed ? nil : Wallpaper.blurred(for: screen)
+        blur.material = windowed ? .popover : .fullScreenUI
+        blur.maskImage = windowed ? LauncherWindow.mask : nil
+        panel.hasShadow = windowed
+        panel.setFrame(windowed ? LauncherWindow.frame(on: screen) : screen.frame, display: true)
+        panel.invalidateShadow()
+        if overDock && !preview { coverMenuBar(on: screen) } else { menuBarCover?.orderOut(nil) }
     }
 
     private func fade(to alpha: CGFloat, duration: TimeInterval) {
@@ -287,6 +395,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func hide() {
         guard visible else { return }
         visible = false
+        settingsWindow?.level = .normal
         idleTimer?.invalidate()
         model.zoom = false
         model.shown = false
@@ -296,6 +405,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self, !self.visible else { return }
             self.panel.orderOut(nil)
             self.menuBarCover?.orderOut(nil)
+            self.model.previewing = false
         }
     }
 }

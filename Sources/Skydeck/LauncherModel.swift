@@ -13,6 +13,10 @@ final class LauncherModel: ObservableObject {
     /// How far the closing gesture has got, 0...1.
     @Published var spread: CGFloat = 0
     @Published var zoom = false
+    /// Drawn as a window in the middle of the screen, not over all of it.
+    @Published var windowed = false
+    /// Behind the settings, to show their effect: it does not react to clicks.
+    @Published var previewing = false
     @Published var wallpaper: NSImage?
     @Published var slots: [Slot] = [] { didSet { saveSlots() } }
     @Published var openFolder: String? { didSet { folderPage = 0 } }
@@ -24,11 +28,15 @@ final class LauncherModel: ObservableObject {
     var pageCount = 1
     var onClose: () -> Void = {}
     var onSettings: () -> Void = {}
+    var onRestart: () -> Void = {}
+    var onPreviewClick: () -> Void = {}
     @Published var dockInset: CGFloat = 0
 
     private let defaults = UserDefaults.standard
     private var baseline: Set<String>
     private var opened: Set<String>
+    /// The last apps opened from Skydeck, newest first.
+    private(set) lazy var recent = defaults.stringArray(forKey: "recent") ?? []
 
     // scroll state
     private var acc: CGFloat = 0
@@ -161,6 +169,14 @@ final class LauncherModel: ObservableObject {
         !baseline.contains(app.id) && !opened.contains(app.id)
     }
 
+    /// The slots in the chosen order. The custom one stays saved while sorting by name.
+    func ordered(by sort: SortBy) -> [Slot] {
+        guard sort == .name else { return slots }
+        let names = Dictionary(apps.map { ($0.id, $0.name) }) { first, _ in first }
+        func title(_ slot: Slot) -> String { slot.folder?.name ?? slot.app.flatMap { names[$0] } ?? "" }
+        return slots.sorted { title($0).localizedStandardCompare(title($1)) == .orderedAscending }
+    }
+
     func refresh() {
         apps = AppScanner.scan()
         slots = Layout.sync(slots, installed: apps.map(\.id))
@@ -185,6 +201,8 @@ final class LauncherModel: ObservableObject {
     func launch(_ app: AppItem) {
         opened.insert(app.id)
         defaults.set(Array(opened), forKey: "opened")
+        recent = Array(([app.id] + recent.filter { $0 != app.id }).prefix(10))
+        defaults.set(recent, forKey: "recent")
         NSWorkspace.shared.openApplication(at: app.url, configuration: NSWorkspace.OpenConfiguration())
         onClose()
     }

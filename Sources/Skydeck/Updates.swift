@@ -8,10 +8,12 @@ final class Updates: NSObject, ObservableObject {
     static let shared = Updates()
     private static let quietKey = "relaunchedByUpdate"
 
-    /// The version waiting for the user, shown as a dot on the gear and a row in the settings.
+    /// The version waiting for the user, shown as a dot on the options button and a row in the settings.
     @Published private(set) var available: String?
     /// True while the launcher or its settings are open: not the moment to relaunch.
     var busy: () -> Bool = { false }
+    /// The launcher gets out of the way: the update window would open behind it.
+    var willCheck: () -> Void = {}
 
     private var controller: SPUStandardUpdaterController?
     private var changes: Set<AnyCancellable> = []
@@ -43,7 +45,10 @@ final class Updates: NSObject, ObservableObject {
     var canCheck: Bool { controller?.updater.canCheckForUpdates ?? false }
 
     /// Also brings back an update found earlier.
-    func check() { controller?.updater.checkForUpdates() }
+    func check() {
+        willCheck()
+        controller?.updater.checkForUpdates()
+    }
 
     /// Whether this launch follows a silent update: then the launcher must not pop up by itself.
     static func relaunchedQuietly() -> Bool {

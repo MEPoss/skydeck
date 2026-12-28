@@ -6,9 +6,26 @@ private enum Metrics {
     static let cellH: CGFloat = 138
     static let gapX: CGFloat = 61
     static let gapY: CGFloat = 32
-    static let gridTop: CGFloat = 62 + 36 + 16   // search field and the space around it
     static let landing: Double = 0.35
     static let pageSpring = Animation.spring(response: 0.45, dampingFraction: 0.86)
+}
+
+extension EnvironmentValues {
+    /// White over the wallpaper; in the window it follows light and dark mode.
+    @Entry var ink: Color = .white
+    /// How much the cells shrink to fit the chosen rows and columns.
+    @Entry var cellScale: CGFloat = 1
+}
+
+/// Shrinks a cell, room included.
+private struct Shrunk: ViewModifier {
+    let scale: CGFloat
+    func body(content: Content) -> some View {
+        content
+            .environment(\.cellScale, scale)
+            .scaleEffect(scale)
+            .frame(width: Metrics.cellW * scale, height: Metrics.cellH * scale)
+    }
 }
 
 private enum DropZone { case before, onto, after }
@@ -91,30 +108,36 @@ private struct Dragged {
 
 private struct Grid {
     let cols: Int, rows: Int, page: Int, width: CGFloat
+    var scale: CGFloat = 1
+    let top: CGFloat          // of the first row
+    let header: CGFloat       // nothing can be grabbed above it
+    var scroll: CGFloat = 0
     var per: Int { cols * rows }
-    private var stepX: CGFloat { Metrics.cellW + Metrics.gapX }
-    private var stepY: CGFloat { Metrics.cellH + Metrics.gapY }
-    private var left: CGFloat { (width - CGFloat(cols) * stepX + Metrics.gapX) / 2 }
+    var stepX: CGFloat { (Metrics.cellW + Metrics.gapX) * scale }
+    var stepY: CGFloat { (Metrics.cellH + Metrics.gapY) * scale }
+    private var cellW: CGFloat { Metrics.cellW * scale }
+    private var cellH: CGFloat { Metrics.cellH * scale }
+    private var left: CGFloat { (width - CGFloat(cols) * stepX + Metrics.gapX * scale) / 2 }
 
     func center(_ index: Int) -> CGPoint {
         let i = index - page * per
-        return CGPoint(x: left + CGFloat(i % cols) * stepX + Metrics.cellW / 2,
-                       y: Metrics.gridTop + CGFloat(i / cols) * stepY + Metrics.cellH / 2)
+        return CGPoint(x: left + CGFloat(i % cols) * stepX + cellW / 2,
+                       y: top - scroll + CGFloat(i / cols) * stepY + cellH / 2)
     }
 
     /// The nearest cell of the page to a point, as an index into all the items.
     func index(at p: CGPoint) -> Int {
-        let col = Int(((p.x - left - Metrics.cellW / 2) / stepX).rounded())
-        let row = Int(((p.y - Metrics.gridTop - Metrics.cellH / 2) / stepY).rounded())
+        let col = Int(((p.x - left - cellW / 2) / stepX).rounded())
+        let row = Int(((p.y - top + scroll - cellH / 2) / stepY).rounded())
         return page * per + min(max(row, 0), rows - 1) * cols + min(max(col, 0), cols - 1)
     }
 
     /// The icon under the pointer, if the point is really on one.
     func hit(_ p: CGPoint, count: Int) -> Int? {
         let i = index(at: p)
-        guard i < count else { return nil }
+        guard p.y > header, i < count else { return nil }
         let c = center(i)
-        return abs(p.x - c.x) <= Metrics.cellW / 2 && abs(p.y - c.y) <= Metrics.cellH / 2 ? i : nil
+        return abs(p.x - c.x) <= cellW / 2 && abs(p.y - c.y) <= cellH / 2 ? i : nil
     }
 }
 
@@ -159,7 +182,10 @@ struct LauncherView: View {
     @State private var dragged: Dragged?
     @State private var lasso: CGRect?
     @State private var onDock = false   // the system is dragging now, not us
+    @State private var overOptions = false
     @State private var folderScroll: CGFloat = 0   // of the large folder panel
+    @State private var gridScroll: CGFloat = 0     // with the Scroll browsing style
+    @State private var gridPosition = ScrollPosition(edge: .top)
     @State private var lassoBase: Set<String> = []
     @State private var turning: Task<Void, Never>?
 
@@ -168,32 +194,65 @@ struct LauncherView: View {
     var body: some View {
         GeometryReader { geo in
             let w = geo.size.width, h = geo.size.height
-            let cols = min(7, max(3, Int((w - 160) / (Metrics.cellW + Metrics.gapX))))
-            // n rows take n cells and n - 1 gaps, hence the + gapY.
-            let rows = min(5, max(2, Int((h - 200 - model.dockInset + Metrics.gapY) / (Metrics.cellH + Metrics.gapY))))
-            let per = cols * rows
+            let windowed = model.windowed, scrolls = settings.browsing == .scroll
+            let cols = settings.columns
             // While searching show every matching app, also those inside folders.
-            let items = searching ? model.filtered.map { Slot(app: $0.id) } : model.slots
-            let pages = max(1, Int(ceil(Double(items.count) / Double(per))))
+            let items = searching ? model.filtered.map { Slot(app: $0.id) } : model.ordered(by: settings.sortBy)
+            // Search bar and the space around it.
+            let header: CGFloat = windowed ? 60 : 98
+            let top = header + (windowed ? 14 : 16)
+            let bottom: CGFloat = windowed ? 50 : 86 + model.dockInset
+            // n cells take n - 1 gaps, hence the + gap.
+            let fitX = (w - (windowed ? 72 : 120)) / (CGFloat(cols) * (Metrics.cellW + Metrics.gapX) - Metrics.gapX)
+            let fitY = (h - top - bottom) / (CGFloat(settings.rows) * (Metrics.cellH + Metrics.gapY) - Metrics.gapY)
+            let scale = min(1, fitX, scrolls && !windowed ? 1 : fitY)
+            let rows = scrolls ? max(1, (items.count + cols - 1) / cols) : settings.rows
+            let per = cols * rows
+            let pages = scrolls ? 1 : max(1, Int(ceil(Double(items.count) / Double(per))))
+            let grid = Grid(cols: cols, rows: rows, page: scrolls ? 0 : model.page, width: w, scale: scale,
+                            top: top, header: header, scroll: scrolls ? gridScroll : 0)
 
             ZStack {
-                Color.black.opacity(settings.dimBackground ? 0.3 : 0.001)
+                Color.black.opacity(settings.dimBackground && !windowed ? 0.3 : 0.001)
                     .onTapGesture {
                         if model.selection.isEmpty { model.close() } else { model.selection = [] }
                     }
                 VStack(spacing: 0) {
-                    ZStack {
-                        searchField
-                        gear.offset(x: 166)
+                    Group {
+                        if windowed { windowHeader.frame(height: header) } else {
+                            ZStack {
+                                searchField
+                                options
+                                    .frame(width: 36, height: 36)
+                                    .background(.white.opacity(overOptions ? 0.18 : 0), in: Circle())
+                                    // Not interactive: that stretches it towards the pointer, and it must stay round.
+                                    .glassEffect(.regular, in: Circle())
+                                    .onHover { overOptions = $0 }
+                                    .animation(.easeOut(duration: 0.15), value: overOptions)
+                                    .offset(x: 166)
+                            }
+                            .padding(.top, 62)
+                        }
                     }
                     .opacity(model.openFolder == nil ? 1 : 0)
-                    .padding(.top, 62)
-                    pager(items: items, pages: pages, per: per, cols: cols, rows: rows, w: w)
-                        .padding(.top, 16)   // part of Metrics.gridTop
-                    Spacer(minLength: 12)
-                    dots(pages: pages)
-                        .opacity(model.openFolder == nil ? 1 : 0)
-                        .padding(.bottom, 47 + model.dockInset)
+                    if scrolls {
+                        scroller(items: items, grid: grid, inset: top - header)
+                            .mask {
+                                // The window has a line there, the full screen fades out.
+                                VStack(spacing: 0) {
+                                    LinearGradient(colors: [windowed ? .black : .clear, .black], startPoint: .top, endPoint: .bottom)
+                                        .frame(height: top - header)
+                                    Color.black
+                                }
+                            }
+                    } else {
+                        pager(items: items, pages: pages, grid: grid)
+                            .padding(.top, top - header)
+                        Spacer(minLength: 0)
+                        PageDots(pages: pages, page: $model.page)
+                            .opacity(model.openFolder == nil ? 1 : 0)
+                            .padding(.bottom, windowed ? 14 : 47 + model.dockInset)
+                    }
                 }
                 .blur(radius: model.openFolder == nil ? 0 : 22)
                 if let lasso {
@@ -210,22 +269,30 @@ struct LauncherView: View {
                         .transition(.opacity.combined(with: .scale(scale: 0.92)))
                 }
                 if let dragged {
-                    followers(dragged)
-                    floating(dragged)
+                    followers(dragged, scale: scale)
+                    floating(dragged, scale: scale)
+                }
+                if model.previewing {
+                    Color.black.opacity(0.001).onTapGesture { model.onPreviewClick() }
                 }
             }
+            .environment(\.ink, windowed ? .primary : .white)
+            .animation(Metrics.pageSpring, value: [settings.columns, settings.rows])
+            .animation(Metrics.pageSpring, value: settings.sortBy)
+            .onChange(of: settings.sortBy) { model.selection = [] }
             .animation(.spring(response: 0.32, dampingFraction: 0.86), value: model.openFolder)
             .contentShape(Rectangle())
             // One gesture for the whole screen: it survives a page turn, a cell would not.
-            .gesture(dragging(Grid(cols: cols, rows: rows, page: model.page, width: w), items: items,
-                              panel: folderPanel(geo.size)))
+            .gesture(dragging(grid, items: items, panel: folderPanel(geo.size), height: h))
             .coordinateSpace(.named("launcher"))
             .background { Backdrop(model: model, size: geo.size) }
+            .clipShape(RoundedRectangle(cornerRadius: windowed ? LauncherWindow.radius : 0, style: .continuous))
             .onAppear { model.setPageCount(pages) }
             .onChange(of: pages) { _, n in model.setPageCount(n) }
             .onChange(of: model.shown) { _, s in
-                if s { focused = true } else { dragged = nil; lasso = nil; model.selection = []; turning?.cancel() }
+                if s { focused = !model.previewing; gridPosition.scrollTo(edge: .top) } else { dragged = nil; lasso = nil; model.selection = []; turning?.cancel() }
             }
+            .onChange(of: model.query) { gridPosition.scrollTo(edge: .top) }
             .onChange(of: model.openFolder) { _, f in folderScroll = 0; if f == nil { focused = true } }
         }
     }
@@ -239,12 +306,13 @@ struct LauncherView: View {
     /// Fly-in: every icon starts pushed out from the centre of the grid and lands
     /// later the farther it is, so the middle ones arrive first.
     /// Only the icons move: background and search stay put.
-    private func flyIn(_ cell: some View, onScreen: Bool, index: Int, cols: Int, rows: Int) -> some View {
+    private func flyIn(_ cell: some View, onScreen: Bool, index: Int, grid: Grid) -> some View {
+        let cols = grid.cols, rows = min(grid.rows, settings.rows)
         let col = CGFloat(index % cols) - CGFloat(cols - 1) / 2
         let row = CGFloat(index / cols) - CGFloat(rows - 1) / 2
-        let x = col * (Metrics.cellW + Metrics.gapX), y = row * (Metrics.cellH + Metrics.gapY)
-        let farX = CGFloat(cols - 1) / 2 * (Metrics.cellW + Metrics.gapX)
-        let farY = CGFloat(rows - 1) / 2 * (Metrics.cellH + Metrics.gapY)
+        let x = col * grid.stepX, y = row * grid.stepY
+        let farX = CGFloat(cols - 1) / 2 * grid.stepX
+        let farY = CGFloat(rows - 1) / 2 * grid.stepY
         let distance = hypot(x, y) / max(1, hypot(farX, farY))   // 0 centre, 1 corner
         // Only the page on screen: pushed out by 3x, a neighbour would sweep across it.
         let out = onScreen && model.zoom && !model.shown
@@ -259,13 +327,14 @@ struct LauncherView: View {
     }
 
     /// Closing gesture: the icons move away from the centre, the fly-in in reverse.
-    private func burst(_ cell: some View, onScreen: Bool, index: Int, cols: Int, rows: Int) -> some View {
+    private func burst(_ cell: some View, onScreen: Bool, index: Int, grid: Grid) -> some View {
+        let cols = grid.cols, rows = min(grid.rows, settings.rows)
         let col = CGFloat(index % cols) - CGFloat(cols - 1) / 2
         let row = CGFloat(index / cols) - CGFloat(rows - 1) / 2
         let grow = onScreen ? 1.2 * model.spread : 0
         return cell
             .scaleEffect(1 + grow)
-            .offset(x: col * (Metrics.cellW + Metrics.gapX) * grow, y: row * (Metrics.cellH + Metrics.gapY) * grow)
+            .offset(x: col * grid.stepX * grow, y: row * grid.stepY * grow)
     }
 
     private var searchField: some View {
@@ -285,31 +354,76 @@ struct LauncherView: View {
         .glassEffect(.regular.interactive(), in: Capsule())
     }
 
-    private var gear: some View {
-        Button { model.onSettings() } label: {
-            Image(systemName: "gearshape.fill")
-                .font(.system(size: 15))
-                .foregroundStyle(.white.opacity(0.85))
+    /// In the window the search takes the whole top bar.
+    private var windowHeader: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "magnifyingglass")
+            TextField("Search", text: $model.query)
+                .textFieldStyle(.plain)
+                .focused($focused)
+            options
+        }
+        .font(.system(size: 20))
+        .foregroundStyle(.primary.opacity(0.75))
+        .padding(.leading, 22).padding(.trailing, 14)
+        .frame(maxHeight: .infinity)
+        .contentShape(Rectangle())
+        .onTapGesture { focused = true }
+        .overlay(alignment: .bottom) { Divider() }
+    }
+
+    private var options: some View {
+        Menu {
+            Button { model.onSettings() } label: { Label("Settings", systemImage: "gearshape") }
+                .keyboardShortcut(",")
+            Divider()
+            choice("Sort By", $settings.sortBy)
+            Divider()
+            choice("Display Mode", $settings.displayMode)
+            choice("Browsing Style", $settings.browsing)
+            Divider()
+            Button(updates.available.map { "Update to Skydeck \($0)…" } ?? "Check for Updates…") { updates.check() }
+                .disabled(!updates.canCheck)
+            Divider()
+            Button("Restart") { model.onRestart() }
+            Button("Quit") { NSApp.terminate(nil) }
+                .keyboardShortcut("q")
+        } label: {
+            Image(systemName: model.windowed ? "ellipsis.circle" : "ellipsis")
+                .font(.system(size: model.windowed ? 20 : 15, weight: model.windowed ? .regular : .semibold))
+                .foregroundStyle(model.windowed ? Color.primary.opacity(0.75) : .white.opacity(0.85))
                 .frame(width: 36, height: 36)
                 .contentShape(Circle())
         }
+        .menuStyle(.button)
         .buttonStyle(.plain)
-        .glassEffect(.regular.interactive(), in: Circle())
+        .menuIndicator(.hidden)
+        .fixedSize()
         .overlay(alignment: .topTrailing) {
             if updates.available != nil {
                 Circle().fill(.red).frame(width: 10, height: 10).allowsHitTesting(false)
             }
         }
-        .help(updates.available.map { "Settings: Skydeck \($0) is available" } ?? "Settings")
+        .help(updates.available.map { "Options: Skydeck \($0) is available" } ?? "Options")
     }
 
-    private func dragging(_ grid: Grid, items: [Slot], panel: Panel) -> some Gesture {
+    /// A submenu with a tick on the current value.
+    private func choice<T: Hashable & Identifiable & CaseIterable & RawRepresentable>(
+        _ title: String, _ value: Binding<T>) -> some View where T.RawValue == String {
+        Picker(title, selection: value) {
+            ForEach(Array(T.allCases)) { Text($0.rawValue).tag($0) }
+        }
+        .pickerStyle(.menu)
+    }
+
+    private func dragging(_ grid: Grid, items: [Slot], panel: Panel, height: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 6, coordinateSpace: .named("launcher"))
             .onChanged { v in
-                if onDock { return }
+                if onDock || model.previewing { return }
                 if dragged == nil || dragged?.landing == true {
                     if let id = model.openFolder {
-                        guard let folder = model.folder(id) else { return }
+                        // Sorted by name there is no place to choose.
+                        guard let folder = model.folder(id), settings.sortBy == .custom else { return }
                         let apps = folder.apps.filter { model.app($0) != nil }
                         guard let cell = panel.hit(v.startLocation, count: apps.count) else { return }
                         let i = panel.big ? cell : model.folderPage * LauncherModel.folderPageSize + cell
@@ -318,6 +432,8 @@ struct LauncherView: View {
                         dragged = Dragged(slot: Slot(app: apps[i]), grab: CGSize(width: c.x - v.startLocation.x,
                                                                                  height: c.y - v.startLocation.y),
                                           center: c, folder: id)
+                    } else if !searching, settings.sortBy == .name {
+                        return   // nothing to move, so nothing to select
                     } else if !searching, let i = grid.hit(v.startLocation, count: items.count) {
                         let c = grid.center(i)
                         // Grabbing a selected app takes the whole selection along.
@@ -331,7 +447,7 @@ struct LauncherView: View {
                                                                         height: c.y - v.startLocation.y), center: c,
                                           group: group, places: places(of: group, in: items, grid: grid))
                     } else if searching {
-                        drag = v.translation.width
+                        if settings.browsing == .paged { drag = v.translation.width }
                         return
                     } else {
                         select(from: v.startLocation, to: v.location, grid: grid, items: items)
@@ -354,7 +470,8 @@ struct LauncherView: View {
                 if handToDock(d) { return }
                 d.target = target(for: d.slot, at: v.location, grid: grid, items: items)
                 dragged = d
-                turnPage(at: v.location.x, width: grid.width)
+                if settings.browsing == .scroll { scrollGrid(at: v.location.y, height: height, grid: grid) }
+                else { turnPage(at: v.location.x, width: grid.width) }
             }
             .onEnded { v in
                 turning?.cancel()
@@ -384,7 +501,7 @@ struct LauncherView: View {
 
     /// Over the Dock the drag becomes a system one. The grid layout stays as it was.
     private func handToDock(_ d: Dragged) -> Bool {
-        guard settings.showDock, d.slot.folder == nil,
+        guard settings.showDock, !model.windowed, d.slot.folder == nil,
               DockDrag.pointerIsOnDock(inset: model.dockInset) else { return false }
         let urls = (d.group.isEmpty ? [d.slot.id] : d.group).compactMap { model.app($0)?.url }
         guard DockDrag.shared.begin(urls, onEnd: { onDock = false }) else { return false }
@@ -407,7 +524,8 @@ struct LauncherView: View {
         var chosen = lassoBase
         for i in first..<max(first, min(first + grid.per, items.count)) where items[i].app != nil {
             let c = grid.center(i)
-            let icon = CGRect(x: c.x - 52, y: c.y - 61, width: 104, height: 104)
+            let k = grid.scale
+            let icon = CGRect(x: c.x - 52 * k, y: c.y - 61 * k, width: 104 * k, height: 104 * k)
             if rect.intersects(icon) { chosen.insert(items[i].id) }
         }
         model.selection = chosen
@@ -420,7 +538,7 @@ struct LauncherView: View {
         if grid.index(at: p) >= items.count { return (items[i].id, .after) }
         let off = p.x - grid.center(i).x
         // A folder cannot go inside another icon: it is only moved.
-        if abs(off) < 36, slot.folder == nil { return (items[i].id, .onto) }
+        if abs(off) < 36 * grid.scale, slot.folder == nil { return (items[i].id, .onto) }
         return (items[i].id, off < 0 ? .before : .after)
     }
 
@@ -483,6 +601,21 @@ struct LauncherView: View {
         }
     }
 
+    /// The same with the Scroll style: near the top or the bottom the grid moves.
+    private func scrollGrid(at y: CGFloat, height: CGFloat, grid: Grid) {
+        let edge: CGFloat = 70, bottom = height - (model.windowed ? 0 : model.dockInset)
+        let delta: CGFloat = y < grid.header + edge ? -8 : y > bottom - edge ? 8 : 0
+        guard delta != 0 else { turning?.cancel(); turning = nil; return }
+        guard turning == nil else { return }
+        let end = max(0, grid.top + CGFloat(grid.rows) * grid.stepY - bottom)
+        turning = Task { @MainActor in
+            while !Task.isCancelled {
+                gridPosition.scrollTo(y: min(max(0, gridScroll + delta), end))
+                try? await Task.sleep(for: .milliseconds(16))
+            }
+        }
+    }
+
     /// The cells of these apps on the page in view; a folder's cell for the apps inside it.
     private func places(of ids: [String], in items: [Slot], grid: Grid) -> [String: CGPoint] {
         var found: [String: CGPoint] = [:]
@@ -494,7 +627,7 @@ struct LauncherView: View {
     }
 
     /// The rest of a group gathers behind the dragged icon and trails it a little.
-    private func followers(_ d: Dragged) -> some View {
+    private func followers(_ d: Dragged, scale: CGFloat) -> some View {
         ZStack {
             ForEach(Array(d.group.filter { $0 != d.slot.id }.enumerated()), id: \.element) { n, id in
                 if let app = model.app(id) {
@@ -503,10 +636,10 @@ struct LauncherView: View {
                     Follower(app: app, start: place ?? d.center,
                              pose: d.landing
                                 ? .init(center: place ?? d.center, angle: 0,
-                                        scale: d.gone || place == nil ? 0.3 : 1,
+                                        scale: scale * (d.gone || place == nil ? 0.3 : 1),
                                         opacity: d.gone || place == nil ? 0 : 1)
                                 : .init(center: CGPoint(x: d.center.x + side * 13, y: d.center.y - 9),
-                                        angle: Double(side) * 8, scale: 1, opacity: n < 2 ? 1 : 0),
+                                        angle: Double(side) * 8, scale: scale, opacity: n < 2 ? 1 : 0),
                              landing: d.landing)
                         .zIndex(-Double(n))
                 }
@@ -515,7 +648,7 @@ struct LauncherView: View {
         .allowsHitTesting(false)
     }
 
-    @ViewBuilder private func floating(_ d: Dragged) -> some View {
+    @ViewBuilder private func floating(_ d: Dragged, scale: CGFloat) -> some View {
         Group {
             if let folder = d.slot.folder {
                 FolderCell(model: model, folder: folder)
@@ -533,58 +666,63 @@ struct LauncherView: View {
                     .background(.red, in: Capsule())
             }
         }
-        .scaleEffect(d.gone ? 0.3 : d.landing ? 1 : 1.08)
+        .environment(\.cellScale, d.folder == nil ? scale : 1)
+        .scaleEffect((d.folder == nil ? scale : 1) * (d.gone ? 0.3 : d.landing ? 1 : 1.08))
         .opacity(d.gone ? 0 : 1)
         .position(d.center)
         .allowsHitTesting(false)
     }
 
-    private func pager(items: [Slot], pages: Int, per: Int, cols: Int, rows: Int, w: CGFloat) -> some View {
+    private func pager(items: [Slot], pages: Int, grid: Grid) -> some View {
         HStack(alignment: .top, spacing: 0) {
             ForEach(0..<pages, id: \.self) { p in
                 Group {
                     if abs(p - model.page) <= 1 {
-                        let slice = Array(items[min(p * per, items.count)..<min((p + 1) * per, items.count)])
-                        LazyVGrid(columns: Array(repeating: GridItem(.fixed(Metrics.cellW), spacing: Metrics.gapX),
-                                                 count: cols),
-                                  spacing: Metrics.gapY) {
-                            ForEach(Array(slice.enumerated()), id: \.element.id) { index, slot in
-                                burst(flyIn(SlotCell(model: model, slot: slot,
-                                               zone: dragged?.target?.id == slot.id ? dragged?.target?.zone : nil,
-                                               // Dragging an app: folders show where it would go.
-                                               lastPage: dragged.map { $0.slot.folder == nil } ?? false),
-                                      onScreen: p == model.page, index: index, cols: cols, rows: rows),
-                                      onScreen: p == model.page, index: index, cols: cols, rows: rows)
-                                    // Its floating copy stands for it while it moves.
-                                    .opacity(dragged.map { $0.slot.id == slot.id || $0.group.contains(slot.id) } == true ? 0 : 1)
-                                    // No removal effect: it would play at the place the icon just left.
-                                    .transition(.asymmetric(insertion: .scale(scale: 0.8).combined(with: .opacity),
-                                                            removal: .identity))
-                            }
-                        }
+                        cells(Array(items[min(p * grid.per, items.count)..<min((p + 1) * grid.per, items.count)]),
+                              onScreen: p == model.page, grid: grid)
                     } else {
                         Color.clear.frame(height: 1)
                     }
                 }
-                .frame(width: w)
+                .frame(width: grid.width)
             }
         }
-        .frame(width: w, alignment: .leading)
-        .offset(x: -CGFloat(model.page) * w + drag)
+        .frame(width: grid.width, alignment: .leading)
+        .offset(x: -CGFloat(model.page) * grid.width + drag)
         .animation(Metrics.pageSpring, value: model.page)
     }
 
-    private func dots(pages: Int) -> some View {
-        HStack(spacing: 12) {
-            ForEach(0..<pages, id: \.self) { i in
-                Circle()
-                    .fill(.white.opacity(i == model.page ? 0.95 : 0.35))
-                    .frame(width: 8, height: 8)
-                    .onTapGesture { model.page = i }
+    private func scroller(items: [Slot], grid: Grid, inset: CGFloat) -> some View {
+        ScrollView(.vertical) {
+            cells(items, onScreen: true, grid: grid)
+                .frame(width: grid.width)
+                .padding(.top, inset).padding(.bottom, 24 + model.dockInset)   // the last row stops above the Dock
+        }
+        .scrollIndicators(.never)
+        .scrollPosition($gridPosition)
+        .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top }
+            action: { _, y in gridScroll = y }
+    }
+
+    private func cells(_ slice: [Slot], onScreen: Bool, grid: Grid) -> some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.fixed(Metrics.cellW * grid.scale), spacing: Metrics.gapX * grid.scale),
+                                 count: grid.cols),
+                  spacing: Metrics.gapY * grid.scale) {
+            ForEach(Array(slice.enumerated()), id: \.element.id) { index, slot in
+                burst(flyIn(SlotCell(model: model, slot: slot,
+                                     zone: dragged?.target?.id == slot.id ? dragged?.target?.zone : nil,
+                                     // Dragging an app: folders show where it would go.
+                                     lastPage: dragged.map { $0.slot.folder == nil } ?? false)
+                                .modifier(Shrunk(scale: grid.scale)),
+                            onScreen: onScreen, index: index, grid: grid),
+                      onScreen: onScreen, index: index, grid: grid)
+                    // Its floating copy stands for it while it moves.
+                    .opacity(dragged.map { $0.slot.id == slot.id || $0.group.contains(slot.id) } == true ? 0 : 1)
+                    // No removal effect: it would play at the place the icon just left.
+                    .transition(.asymmetric(insertion: .scale(scale: 0.8).combined(with: .opacity),
+                                            removal: .identity))
             }
         }
-        .padding(.horizontal, 12).padding(.vertical, 8)
-        .opacity(pages > 1 ? 1 : 0)
     }
 }
 
@@ -604,7 +742,7 @@ private struct Follower: View {
         self.app = app
         self.pose = pose
         self.landing = landing
-        _shown = State(initialValue: Pose(center: start, angle: 0, scale: 1, opacity: 1))
+        _shown = State(initialValue: Pose(center: start, angle: 0, scale: pose.scale, opacity: 1))
     }
 
     var body: some View {
@@ -633,13 +771,14 @@ private struct SlotCell: View {
     let slot: Slot
     let zone: DropZone?
     let lastPage: Bool
+    @Environment(\.ink) private var ink
 
     var body: some View {
         content
             .background(alignment: .top) {
                 if model.selection.contains(slot.id) {
                     RoundedRectangle(cornerRadius: 30, style: .continuous)
-                        .fill(.white.opacity(0.22))
+                        .fill(ink.opacity(0.22))
                         .frame(width: 126, height: 126)
                         .offset(y: -3)
                 }
@@ -649,7 +788,7 @@ private struct SlotCell: View {
             // The bar sits in the gap between the two icons.
             .overlay(alignment: zone == .after ? .trailing : .leading) {
                 if zone == .before || zone == .after {
-                    Capsule().fill(.white.opacity(0.8))
+                    Capsule().fill(ink.opacity(0.8))
                         .frame(width: 4, height: 100)
                         .offset(x: (zone == .after ? 1 : -1) * Metrics.gapX / 2)
                         .allowsHitTesting(false)
@@ -685,16 +824,21 @@ private struct CellLabel: View {
     let text: String
     var isNew = false
     @ObservedObject var settings = Settings.shared
+    @Environment(\.ink) private var ink
+    @Environment(\.cellScale) private var scale
 
     var body: some View {
         HStack(spacing: 5) {
             if isNew { Circle().fill(.cyan).frame(width: 9, height: 9) }
             Text(text)
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(.white)
+                // Names shrink less than icons, or they could not be read.
+                .font(.system(size: 13 * min(1 / scale, 1.35), weight: .medium))
+                .foregroundStyle(ink)
                 .lineLimit(1)
-                .shadow(color: .black.opacity(0.4), radius: 2, y: 1)
+                .shadow(color: .black.opacity(ink == .white ? 0.4 : 0), radius: 2, y: 1)
         }
+        // Into the gap at the sides of the cell.
+        .frame(width: scale < 1 ? Metrics.cellW + Metrics.gapX - 14 : Metrics.cellW)
         .opacity(settings.showNames ? 1 : 0)
     }
 }
@@ -723,6 +867,7 @@ private struct FolderCell: View {
     let model: LauncherModel
     let folder: Folder
     var lastPage = false
+    @Environment(\.ink) private var ink
 
     var body: some View {
         let tile = RoundedRectangle(cornerRadius: 25, style: .continuous)
@@ -737,8 +882,8 @@ private struct FolderCell: View {
             .padding(.top, 11)
             .frame(width: 97, height: 97, alignment: .top)
             .clipShape(tile)
-            .background(.white.opacity(0.12), in: tile)
-            .overlay(tile.strokeBorder(.white.opacity(0.18)))
+            .background(ink.opacity(0.12), in: tile)
+            .overlay(tile.strokeBorder(ink.opacity(0.18)))
             .frame(width: Metrics.icon, height: Metrics.icon)
             CellLabel(text: folder.name, isNew: folder.apps.contains { model.app($0).map(model.isNew) ?? false })
         }
@@ -766,6 +911,7 @@ private struct FolderView: View {
     let panel: Panel
     @Binding var scroll: CGFloat
     private var side: CGFloat { panel.frame.width }
+    @Environment(\.ink) private var ink
     @FocusState private var naming: Bool
 
     var body: some View {
@@ -819,7 +965,9 @@ private struct FolderView: View {
             .animation(Metrics.pageSpring, value: model.folderPage)
             .frame(width: side, height: Panel.smallHeight)
             .contentShape(Rectangle())
-            .overlay(alignment: .bottom) { dots.padding(.bottom, 14) }
+            .overlay(alignment: .bottom) {
+                PageDots(pages: model.folderPages(folder), page: $model.folderPage).padding(.bottom, 14)
+            }
             .clipShape(RoundedRectangle(cornerRadius: 80, style: .continuous))
             .glassEffect(.clear, in: RoundedRectangle(cornerRadius: 80, style: .continuous))
             // The name sits above the panel, aligned to its left side.
@@ -840,7 +988,7 @@ private struct FolderView: View {
             .focused($naming)
             .onAppear { if model.renaming { naming = true; model.renaming = false } }
             .font(.system(size: size, weight: weight))
-            .foregroundStyle(.white)
+            .foregroundStyle(ink)
     }
 
     private func cell(_ app: AppItem, size: CGFloat) -> some View {
@@ -858,19 +1006,5 @@ private struct FolderView: View {
         }
         .padding(.top, Panel.smallTop)
         .frame(width: side, height: Panel.smallHeight, alignment: .top)
-    }
-
-    private var dots: some View {
-        let pages = model.folderPages(folder)
-        return HStack(spacing: 12) {
-            ForEach(0..<pages, id: \.self) { i in
-                Circle()
-                    .fill(.white.opacity(i == model.folderPage ? 0.95 : 0.35))
-                    .frame(width: 8, height: 8)
-                    .onTapGesture { model.folderPage = i }
-            }
-        }
-        .padding(.horizontal, 12).padding(.vertical, 8)
-        .opacity(pages > 1 ? 1 : 0)
     }
 }

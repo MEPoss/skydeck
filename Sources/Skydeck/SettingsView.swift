@@ -8,30 +8,61 @@ private enum Pane: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var symbol: String {
         switch self {
-        case .general: "gearshape.fill"
-        case .launchpad: "square.grid.3x3.fill"
-        case .backup: "externaldrive.fill"
-        case .about: "info"
-        }
-    }
-    var color: Color {
-        switch self {
-        case .general, .about: .gray
-        case .launchpad, .backup: .blue
+        case .general: "gearshape"
+        case .launchpad: "square.grid.3x3"
+        case .backup: "externaldrive"
+        case .about: "info.circle"
         }
     }
 }
 
-private struct Badge: View {
-    let symbol: String
-    let color: Color
-    var size: CGFloat = 26
+/// One section in the bar at the top.
+private struct PaneTab: View {
+    let pane: Pane
+    let selected: Bool
+    let select: () -> Void
+    @State private var hover = false
+
     var body: some View {
-        Image(systemName: symbol)
-            .font(.system(size: size * 0.52, weight: .semibold))
-            .foregroundStyle(.white)
-            .frame(width: size, height: size)
-            .background(color.gradient, in: RoundedRectangle(cornerRadius: size * 0.28))
+        Button(action: select) {
+            VStack(spacing: 5) {
+                Image(systemName: pane.symbol).font(.system(size: 20)).frame(height: 24)
+                Text(pane.rawValue).font(.system(size: 12, weight: .medium))
+            }
+            .foregroundStyle(selected ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+            .frame(width: 92, height: 58)
+            .background(.primary.opacity(selected ? 0.07 : hover ? 0.04 : 0), in: RoundedRectangle(cornerRadius: 10))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hover = $0 }
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+private struct IconChoice: View {
+    let icon: AppIcon
+    let selected: Bool
+    let select: () -> Void
+    @State private var image: NSImage?   // read once, not at every redraw
+    @State private var hover = false
+
+    var body: some View {
+        Button(action: select) {
+            VStack(spacing: 3) {
+                Image(nsImage: image ?? NSImage()).resizable().frame(width: 48, height: 48)
+                    .scaleEffect(hover ? 1.06 : 1)
+                Circle().fill(.tint).frame(width: 5, height: 5).opacity(selected ? 1 : 0)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hover = $0 }
+        .animation(.easeOut(duration: 0.15), value: hover)
+        .onAppear { image = icon.image }
+        .help(icon.rawValue)
+        .accessibilityLabel(icon.rawValue)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
@@ -43,43 +74,24 @@ struct SettingsView: View {
     @State private var pane = Pane.general
 
     var body: some View {
-        HStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 4) {
+        VStack(spacing: 0) {
+            HStack(spacing: 6) {
                 ForEach(Pane.allCases) { p in
-                    HStack(spacing: 10) {
-                        Badge(symbol: p.symbol, color: p.color)
-                        Text(p.rawValue).font(.system(size: 14, weight: .medium))
-                        Spacer()
-                    }
-                    .padding(8)
-                    .background(pane == p ? Color.primary.opacity(0.1) : .clear,
-                                in: RoundedRectangle(cornerRadius: 12))
-                    .contentShape(Rectangle())
-                    .onTapGesture { pane = p }
-                    .padding(.bottom, p == .general || p == .launchpad ? 14 : 0)
+                    PaneTab(pane: p, selected: pane == p) { pane = p }
                 }
-                Spacer()
             }
-            .padding(.horizontal, 12).padding(.top, 52)
-            .frame(width: 220)
+            .padding(.top, 34).padding(.bottom, 10)   // below the window buttons
             Divider()
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 12) {
-                    Badge(symbol: pane.symbol, color: pane.color)
-                    Text(pane.rawValue).font(.system(size: 18, weight: .bold))
-                }
-                .padding(.horizontal, 20).padding(.top, 18).padding(.bottom, 6)
-                if pane == .about {
-                    about   // a page of its own: a Form would box the icon and title
-                } else {
-                    Form { content }
-                        .formStyle(.grouped)
-                        .scrollContentBackground(.hidden)
-                        .toggleStyle(.switch)
-                }
+            if pane == .about {
+                about   // a page of its own: a Form would box the icon and title
+            } else {
+                Form { content }
+                    .formStyle(.grouped)
+                    .scrollContentBackground(.hidden)
+                    .toggleStyle(.switch)
             }
         }
-        .frame(width: 630, height: 620)
+        .frame(width: SettingsWindow.size.width, height: SettingsWindow.size.height)
         .ignoresSafeArea()
     }
 
@@ -125,7 +137,23 @@ struct SettingsView: View {
             }
             Toggle("Pinch with thumb and three fingers", isOn: $settings.pinch)
         }
-        Section { Toggle("Dock Tile", isOn: $settings.dockTile) }
+        Section {
+            Toggle("Dock Tile", isOn: $settings.dockTile)
+            Picker("Dock menu", selection: $settings.dockMenu) {
+                ForEach(DockMenuContent.allCases) { Text($0.rawValue).tag($0) }
+            }
+            .help("What a right click on the Dock tile shows")
+            .disabled(!settings.dockTile)
+            LabeledContent("App icon") {
+                HStack(spacing: 8) {
+                    ForEach(AppIcon.allCases) { icon in
+                        IconChoice(icon: icon, selected: settings.appIcon == icon) { settings.appIcon = icon }
+                    }
+                }
+            }
+            .disabled(!settings.dockTile)
+            .opacity(settings.dockTile ? 1 : 0.5)
+        }
         Section {
             Toggle("Check for updates automatically", isOn: $updates.checks)
             Toggle("Install updates automatically", isOn: $updates.installs)
@@ -134,35 +162,74 @@ struct SettingsView: View {
     }
 
     @ViewBuilder private var launchpad: some View {
-        Section { LaunchpadPreview(model: model, settings: settings).listRowInsets(EdgeInsets()) }
         Section {
+            LabeledContent("Display Mode") {
+                HStack(spacing: 14) {
+                    ForEach(DisplayMode.allCases) { mode in
+                        ModeChoice(mode: mode, selected: settings.displayMode == mode) { settings.displayMode = mode }
+                    }
+                }
+            }
+            Toggle("Hide Dock", isOn: Binding(get: { !settings.showDock }, set: { settings.showDock = !$0 }))
+                .disabled(settings.displayMode == .window)   // the window never covers it
+        }
+        Section("Layout") {
+            Picker("Sort By", selection: $settings.sortBy) {
+                ForEach(SortBy.allCases) { Text($0.rawValue).tag($0) }
+            }
+            .help("Your own order is kept while sorting by name")
+            LabeledContent("Browsing Style") {
+                Picker("Browsing Style", selection: $settings.browsing) {
+                    ForEach(Browsing.allCases) { Text($0.rawValue).tag($0) }
+                }
+                .pickerStyle(.radioGroup)
+                .horizontalRadioGroupLayout()
+                .labelsHidden()
+            }
+            LabeledContent("Icon Grid") {
+                HStack(spacing: 8) {
+                    count("Columns", $settings.columns, Settings.columnRange)
+                    Text("×").foregroundStyle(.secondary)
+                    count("Rows", $settings.rows, Settings.rowRange)
+                        .disabled(settings.browsing == .scroll)
+                        .opacity(settings.browsing == .scroll ? 0.4 : 1)
+                }
+            }
+        }
+        Section("Appearance") {
             Picker("Fly-in animation", selection: $settings.flyIn) {
                 ForEach(FlyIn.allCases) { Text($0.rawValue).tag($0) }
             }
             Toggle("Dim background", isOn: $settings.dimBackground)
-        }
-        Section {
-            Toggle("Show Dock", isOn: $settings.showDock)
+                .disabled(settings.displayMode == .window)
             Toggle("Show live icons", isOn: $settings.liveIcons)
             Toggle("Show app names", isOn: $settings.showNames)
             Toggle("Large folders with scrolling", isOn: $settings.bigFolders)
         }
     }
 
+    private func count(_ name: String, _ value: Binding<Int>, _ range: ClosedRange<Int>) -> some View {
+        HStack(spacing: 6) {
+            Text("\(value.wrappedValue)").monospacedDigit().frame(width: 22, alignment: .trailing)
+            Stepper(name, value: value, in: range).labelsHidden()
+        }
+        .help("\(name), from \(range.lowerBound) to \(range.upperBound)")
+    }
+
     @ViewBuilder private var backup: some View {
         Section {
             action("Import Layout", "Replace your folders with a saved layout.",
-                   "square.and.arrow.down", .blue) { model.importLayout() }
+                   "square.and.arrow.down") { model.importLayout() }
             action("Export Layout", "Save your folders as a file.",
-                   "square.and.arrow.up", .orange) { model.exportLayout() }
+                   "square.and.arrow.up") { model.exportLayout() }
         }
     }
 
-    private func action(_ title: String, _ detail: String, _ symbol: String, _ color: Color,
+    private func action(_ title: String, _ detail: String, _ symbol: String,
                         run: @escaping () -> Void) -> some View {
         Button(action: run) {
             HStack(spacing: 12) {
-                Badge(symbol: symbol, color: color, size: 34)
+                Image(systemName: symbol).font(.system(size: 18)).foregroundStyle(.secondary).frame(width: 28)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
                     Text(detail).font(.caption).foregroundStyle(.secondary)
@@ -177,7 +244,7 @@ struct SettingsView: View {
 
     private var about: some View {
         VStack(spacing: 0) {
-            Image(nsImage: NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath))
+            Image(nsImage: settings.appIcon.image)
                 .resizable().frame(width: 128, height: 128)
                 .padding(.top, 20)
             Text(AppInfo.name).font(.system(size: 30, weight: .bold))
@@ -242,87 +309,48 @@ enum AppInfo {
     static let credits = "An open source launcher for macOS, built for research."
 }
 
-private struct LaunchpadPreview: View {
-    @ObservedObject var model: LauncherModel
-    @ObservedObject var settings: Settings
-    @State private var wallpaper: NSImage?
+/// A small drawing of the launcher over the whole screen or in a window.
+private struct ModeChoice: View {
+    let mode: DisplayMode
+    let selected: Bool
+    let select: () -> Void
 
     var body: some View {
-        ZStack {
-            // As an overlay the wallpaper cannot widen the layout, whatever its size.
-            Color.gray.overlay {
-                if let wallpaper {
-                    Image(nsImage: wallpaper).resizable().scaledToFill().blur(radius: 8)
-                }
-            }
-            .clipped()
-            if settings.dimBackground { Color.black.opacity(0.3) }
-            VStack(spacing: 8) {
-                LazyVGrid(columns: Array(repeating: GridItem(.fixed(36), spacing: 10), count: 7), spacing: 7) {
-                    ForEach(model.slots.prefix(35)) { slot in   // 7 x 5, like the launcher
-                        VStack(spacing: 2) {
-                            if let id = slot.app, let app = model.app(id) {
-                                IconView(app: app, size: 26, live: settings.liveIcons)
-                            } else {
-                                folderIcon(slot.folder?.apps ?? [])
-                            }
-                            Text(slot.folder?.name ?? slot.app.flatMap(model.app)?.name ?? "")
-                                .font(.system(size: 5)).foregroundStyle(.white).lineLimit(1)
-                                .opacity(settings.showNames ? 1 : 0)
+        Button(action: select) {
+            VStack(spacing: 6) {
+                RoundedRectangle(cornerRadius: 7)
+                    .fill(LinearGradient(colors: [.teal, .blue, .indigo], startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .overlay {
+                        if mode == .full { dots(size: 5, gap: 5, color: .white.opacity(0.8)) } else {
+                            RoundedRectangle(cornerRadius: 5).fill(.white.opacity(0.85))
+                                .overlay { dots(size: 3.5, gap: 3.5, color: .black.opacity(0.45)) }
+                                .padding(.horizontal, 15).padding(.vertical, 11)
                         }
+                    }
+                    .frame(width: 86, height: 56)
+                    .padding(3)
+                    .overlay {
+                        if selected { RoundedRectangle(cornerRadius: 10).strokeBorder(.tint, lineWidth: 2) }
+                    }
+                Text(mode.rawValue).font(.callout)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func dots(size: CGFloat, gap: CGFloat, color: Color) -> some View {
+        VStack(spacing: gap) {
+            ForEach(0..<3, id: \.self) { _ in
+                HStack(spacing: gap) {
+                    ForEach(0..<5, id: \.self) { _ in
+                        RoundedRectangle(cornerRadius: size / 3).fill(color).frame(width: size, height: size)
                     }
                 }
             }
-            .padding(.bottom, 22)
-        }
-        .frame(height: 250)
-        .frame(maxWidth: .infinity)
-        // Before the clip, so the Dock rises from below the preview's edge.
-        .overlay(alignment: .bottom) {
-            if settings.showDock {
-                miniDock
-                    .padding(.bottom, 8)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
-        }
-        .animation(.spring(response: 0.35, dampingFraction: 0.85), value: settings.showDock)
-        .clipShape(RoundedRectangle(cornerRadius: 14))
-        .onAppear {
-            if let screen = NSScreen.main, let url = NSWorkspace.shared.desktopImageURL(for: screen) {
-                wallpaper = NSImage(contentsOf: url)
-            }
         }
     }
-
-    private func folderIcon(_ apps: [String]) -> some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.fixed(5), spacing: 1), count: 3), spacing: 1) {
-            ForEach(Array(apps.prefix(9)), id: \.self) { path in
-                if let app = model.app(path) {
-                    Image(nsImage: IconCache.icon(for: app)).resizable().frame(width: 6, height: 6)
-                }
-            }
-        }
-        .padding(.top, 3)
-        .frame(width: 22, height: 22, alignment: .top)
-        .background(.white.opacity(0.25), in: RoundedRectangle(cornerRadius: 6))
-        .padding(2)
-    }
-
-    private var miniDock: some View {
-        HStack(spacing: 4) {
-            ForEach(Array(Self.dockIcons.enumerated()), id: \.offset) { _, icon in
-                Image(nsImage: icon).resizable().frame(width: 14, height: 14)
-            }
-        }
-    }
-
-    // Finder, Skydeck, Trash.
-    private static let dockIcons: [NSImage] = [
-        NSWorkspace.shared.icon(forFile: "/System/Library/CoreServices/Finder.app"),
-        NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath),
-        NSImage(contentsOfFile: "/System/Library/CoreServices/CoreTypes.bundle/Contents/Resources/TrashIcon.icns")
-            ?? NSImage(),
-    ]
 }
 
 private struct ShortcutRecorder: View {
@@ -372,6 +400,8 @@ private struct ShortcutRecorder: View {
 }
 
 final class SettingsWindow: NSWindow {
+    static let size = NSSize(width: 480, height: 640)
+
     // No main menu in a menu bar app, so handle Cmd+W here.
     override func performKeyEquivalent(with e: NSEvent) -> Bool {
         if e.modifierFlags.contains(.command), e.charactersIgnoringModifiers == "w" { close(); return true }
@@ -379,7 +409,7 @@ final class SettingsWindow: NSWindow {
     }
 
     static func make(model: LauncherModel, recording: @escaping (Bool) -> Void) -> SettingsWindow {
-        let w = SettingsWindow(contentRect: NSRect(x: 0, y: 0, width: 630, height: 620),
+        let w = SettingsWindow(contentRect: NSRect(origin: .zero, size: size),
                                styleMask: [.titled, .closable, .fullSizeContentView],
                                backing: .buffered, defer: false)
         w.titlebarAppearsTransparent = true
@@ -393,7 +423,7 @@ final class SettingsWindow: NSWindow {
         host.frame = blur.bounds
         host.autoresizingMask = [.width, .height]
         w.contentView = blur
-        w.setContentSize(NSSize(width: 630, height: 620))
+        w.setContentSize(size)
         host.frame = blur.bounds
         blur.addSubview(host)
         w.center()

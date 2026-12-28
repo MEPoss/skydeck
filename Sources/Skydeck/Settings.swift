@@ -18,6 +18,21 @@ enum FlyIn: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
+enum DisplayMode: String, CaseIterable, Identifiable {
+    case full = "Full Screen", window = "Window"
+    var id: String { rawValue }
+}
+
+enum SortBy: String, CaseIterable, Identifiable {
+    case custom = "Custom", name = "Name"
+    var id: String { rawValue }
+}
+
+enum Browsing: String, CaseIterable, Identifiable {
+    case paged = "Paged", scroll = "Scroll"
+    var id: String { rawValue }
+}
+
 struct Shortcut: Codable, Equatable {
     var keyCode: UInt32
     var modifiers: UInt32   // Carbon flags
@@ -40,6 +55,14 @@ final class Settings: ObservableObject {
     @Published var hotCorner: HotCorner { didSet { d.set(hotCorner.rawValue, forKey: "hotCorner") } }
     @Published var pinch: Bool { didSet { d.set(pinch, forKey: "pinch") } }
     @Published var dockTile: Bool { didSet { d.set(dockTile, forKey: "dockTile") } }
+    @Published var dockMenu: DockMenuContent { didSet { d.set(dockMenu.rawValue, forKey: "dockMenu") } }
+    @Published var appIcon: AppIcon { didSet { d.set(appIcon.rawValue, forKey: "appIcon") } }
+    @Published var displayMode: DisplayMode { didSet { d.set(displayMode.rawValue, forKey: "displayMode") } }
+    @Published var sortBy: SortBy { didSet { d.set(sortBy.rawValue, forKey: "sortBy") } }
+    @Published var browsing: Browsing { didSet { d.set(browsing.rawValue, forKey: "browsing") } }
+    static let columnRange = 4...10, rowRange = 3...7
+    @Published var columns: Int { didSet { d.set(columns, forKey: "columns") } }
+    @Published var rows: Int { didSet { d.set(rows, forKey: "rows") } }
     @Published var flyIn: FlyIn { didSet { d.set(flyIn.rawValue, forKey: "flyInMode") } }
     @Published var dimBackground: Bool { didSet { d.set(dimBackground, forKey: "dimBackground") } }
     @Published var showDock: Bool { didSet { d.set(showDock, forKey: "showDock") } }
@@ -63,6 +86,16 @@ final class Settings: ObservableObject {
         hotCorner = HotCorner(rawValue: d.string(forKey: "hotCorner") ?? "") ?? .off
         pinch = flag("pinch", false)
         dockTile = flag("dockTile", false)
+        dockMenu = DockMenuContent(rawValue: d.string(forKey: "dockMenu") ?? "") ?? .all
+        appIcon = AppIcon(rawValue: d.string(forKey: "appIcon") ?? "") ?? .standard
+        displayMode = DisplayMode(rawValue: d.string(forKey: "displayMode") ?? "") ?? .full
+        sortBy = SortBy(rawValue: d.string(forKey: "sortBy") ?? "") ?? .custom
+        browsing = Browsing(rawValue: d.string(forKey: "browsing") ?? "") ?? .paged
+        func count(_ key: String, _ fallback: Int, _ range: ClosedRange<Int>) -> Int {
+            min(max(UserDefaults.standard.object(forKey: key) as? Int ?? fallback, range.lowerBound), range.upperBound)
+        }
+        columns = count("columns", 7, Self.columnRange)
+        rows = count("rows", 5, Self.rowRange)
         // Before 0.3.5 this was an on/off switch: keep "off" as Never.
         flyIn = FlyIn(rawValue: d.string(forKey: "flyInMode") ?? "")
             ?? (d.object(forKey: "flyIn") as? Bool == false ? .never : .firstOpen)

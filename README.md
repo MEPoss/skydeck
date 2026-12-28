@@ -12,10 +12,13 @@ Skydeck is an independent project, not affiliated with Apple.
 
 ## Features
 
-- Full-screen grid with pages, folders and search
+- Full screen or in a window, with folders and search
+- Choose the columns and rows, pages or one long scroll, your own order or by name: the grid changes behind the settings as you go
 - Select several apps at once, then drag them together
 - Drag to rearrange; ⌘Z undoes moves made in the current session
 - Open with ⌥Space, a hot corner, a thumb-and-three-fingers pinch or a Dock tile
+- Right-click the Dock tile to open an app without the launcher: all apps, folders only or the last ones opened
+- Five icons for the Dock tile
 - Live icons, optional app names, fly-in animation
 - Tells you when a new version is out, and can install it by itself
 
@@ -29,7 +32,7 @@ macOS 26 or later, on a Mac with Apple silicon or Intel.
 2. Drag Skydeck into Applications.
 3. The app is not notarized by Apple, so macOS blocks the first launch. Open **System Settings > Privacy & Security** and click **Open Anyway**.
 
-The pinch gesture relies on a private macOS framework, so a system update can break it.
+The pinch gesture, the Dock shown over the launcher and the icons in the Dock menu rely on private macOS functions, so a system update can break them.
 
 ## Updates
 
