@@ -1,5 +1,6 @@
-# Installer window, read by dmgbuild (see build.sh). The white names under the icons are part of
-# background.png: Finder always writes its own in black, so those are kept small on a dark area.
+# Installer window, read by dmgbuild (see build.sh). background.png has no names under the icons:
+# Finder always writes its own, and a selected icon would show both. In black, small and on a dark
+# area, they hardly show until then; the title already says what to do.
 import os
 app = defines["app"]
 files = [app]
