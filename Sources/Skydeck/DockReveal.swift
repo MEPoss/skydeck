@@ -21,7 +21,8 @@ enum DockReveal {
     /// Returns the space the Dock takes at the bottom, nil if it was not auto-hidden.
     static func show() -> CGFloat? {
         let get: Get? = symbol("CoreDockGetAutoHideEnabled")
-        guard get?().boolValue == true else { return nil }
+        // Already shown by us, when going from the launcher to its settings.
+        guard get?().boolValue == true || UserDefaults.standard.bool(forKey: pending) else { return nil }
         // Saved first, so a crash still gets undone at the next launch.
         UserDefaults.standard.set(true, forKey: pending)
         setAutoHide(false)

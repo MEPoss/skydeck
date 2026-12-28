@@ -37,6 +37,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var screen: NSScreen?
     private var placed: (mode: DisplayMode, dock: Bool)?   // what place() last used
     private var menuBarCover: NSPanel?   // see coverMenuBar
+    private static let behindSettings = NSWindow.Level(rawValue: NSWindow.Level.popUpMenu.rawValue - 2)
     private var statusItem: NSStatusItem?
     private var hotKeyRef: EventHotKeyRef?
     private var visible = false
@@ -134,12 +135,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// With the Dock visible the launcher sits below it, so below the menu bar too, and macOS
     /// cannot hide the menu bar while keeping the Dock. The same background is drawn over it.
-    private func coverMenuBar(on screen: NSScreen) {
-        guard settings.showDock else { return }
+    private func coverMenuBar(on screen: NSScreen, level: NSWindow.Level) {
         let cover = menuBarCover ?? NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
                                             backing: .buffered, defer: false)
         menuBarCover = cover
-        cover.level = .popUpMenu
+        cover.level = level
         cover.isOpaque = false
         cover.backgroundColor = .clear
         cover.hasShadow = false
@@ -150,7 +150,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         cover.contentView = NSHostingView(rootView: MenuBarCover(model: model, size: screen.frame.size, height: height))
         cover.setFrame(CGRect(x: screen.frame.minX, y: screen.frame.maxY - height,
                               width: screen.frame.width, height: height), display: true)
-        cover.alphaValue = 0
+        cover.alphaValue = panel.alphaValue
         cover.orderFront(nil)
     }
 
@@ -347,13 +347,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let windowed = settings.displayMode == .window, preview = model.previewing
         placed = (settings.displayMode, settings.showDock)
         let overDock = settings.showDock && !windowed
-        // The settings and their pop-up menus go above the launcher; so do the Dock and the menu bar.
-        // Otherwise it is above everything, or just below the Dock when that should stay visible.
-        panel.level = preview ? .floating
-            : overDock ? NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.dockWindow)) - 1) : .popUpMenu
-        settingsWindow?.level = preview ? NSWindow.Level(rawValue: NSWindow.Level.floating.rawValue + 1) : .normal
+        // Above everything, or just below the Dock when that should stay visible.
+        // Behind the settings it leaves room above for them and their pop-up menus.
+        let top = preview ? Self.behindSettings : .popUpMenu
+        panel.level = overDock ? NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.dockWindow)) - 1) : top
+        settingsWindow?.level = preview ? NSWindow.Level(rawValue: top.rawValue + 1) : .normal
         var revealed: CGFloat?
-        if overDock && !preview { revealed = DockReveal.show() } else { DockReveal.restore() }
+        if overDock { revealed = DockReveal.show() } else { DockReveal.restore() }
         model.dockInset = !overDock ? 0 : revealed ?? screen.visibleFrame.minY - screen.frame.minY
         model.windowed = windowed
         model.wallpaper = windowed ? nil : Wallpaper.blurred(for: screen)
@@ -362,7 +362,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.hasShadow = windowed
         panel.setFrame(windowed ? LauncherWindow.frame(on: screen) : screen.frame, display: true)
         panel.invalidateShadow()
-        if overDock && !preview { coverMenuBar(on: screen) } else { menuBarCover?.orderOut(nil) }
+        if overDock { coverMenuBar(on: screen, level: top) } else { menuBarCover?.orderOut(nil) }
     }
 
     private func fade(to alpha: CGFloat, duration: TimeInterval) {

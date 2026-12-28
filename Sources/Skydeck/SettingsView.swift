@@ -145,10 +145,9 @@ struct SettingsView: View {
             .help("What a right click on the Dock tile shows")
             .disabled(!settings.dockTile)
             LabeledContent("App icon") {
-                HStack(spacing: 8) {
-                    ForEach(AppIcon.allCases) { icon in
-                        IconChoice(icon: icon, selected: settings.appIcon == icon) { settings.appIcon = icon }
-                    }
+                VStack(alignment: .trailing, spacing: 6) {
+                    icons(AppIcon.own)
+                    icons(AppIcon.classic)
                 }
             }
             .disabled(!settings.dockTile)
@@ -158,6 +157,14 @@ struct SettingsView: View {
             Toggle("Check for updates automatically", isOn: $updates.checks)
             Toggle("Install updates automatically", isOn: $updates.installs)
                 .disabled(!updates.checks)
+        }
+    }
+
+    private func icons(_ icons: [AppIcon]) -> some View {
+        HStack(spacing: 8) {
+            ForEach(icons) { icon in
+                IconChoice(icon: icon, selected: settings.appIcon == icon) { settings.appIcon = icon }
+            }
         }
     }
 
@@ -219,9 +226,9 @@ struct SettingsView: View {
     @ViewBuilder private var backup: some View {
         Section {
             action("Import Layout", "Replace your folders with a saved layout.",
-                   "square.and.arrow.down") { model.importLayout() }
+                   "square.and.arrow.down") { Task { await model.importLayout() } }
             action("Export Layout", "Save your folders as a file.",
-                   "square.and.arrow.up") { model.exportLayout() }
+                   "square.and.arrow.up") { Task { await model.exportLayout() } }
         }
     }
 
@@ -431,20 +438,23 @@ final class SettingsWindow: NSWindow {
     }
 }
 
-extension LauncherModel {
-    func exportLayout() {
+/// Sheets, because a separate dialog would open behind the launcher.
+@MainActor extension LauncherModel {
+    func exportLayout() async {
+        guard let window = NSApp.keyWindow else { return }
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.json]
         panel.nameFieldStringValue = "Skydeck layout.json"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard await panel.beginSheetModal(for: window) == .OK, let url = panel.url else { return }
         do { try JSONEncoder().encode(slots).write(to: url) }
-        catch { NSAlert(error: error).runModal() }
+        catch { await NSAlert(error: error).beginSheetModal(for: window) }
     }
 
-    func importLayout() {
+    func importLayout() async {
+        guard let window = NSApp.keyWindow else { return }
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.json]
-        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard await panel.beginSheetModal(for: window) == .OK, let url = panel.url else { return }
         do {
             let new = try JSONDecoder().decode([Slot].self, from: Data(contentsOf: url))
             let confirm = NSAlert()
@@ -452,10 +462,10 @@ extension LauncherModel {
             confirm.informativeText = "Your folders will be replaced by the ones in this file."
             confirm.addButton(withTitle: "Replace")
             confirm.addButton(withTitle: "Cancel")
-            guard confirm.runModal() == .alertFirstButtonReturn else { return }
+            guard await confirm.beginSheetModal(for: window) == .alertFirstButtonReturn else { return }
             slots = Layout.sync(new, installed: apps.map(\.id))
         } catch {
-            NSAlert(error: error).runModal()
+            await NSAlert(error: error).beginSheetModal(for: window)
         }
     }
 }

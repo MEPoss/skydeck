@@ -18,7 +18,7 @@ Skydeck is an independent project, not affiliated with Apple.
 - Drag to rearrange; ⌘Z undoes moves made in the current session
 - Open with ⌥Space, a hot corner, a thumb-and-three-fingers pinch or a Dock tile
 - Right-click the Dock tile to open an app without the launcher: all apps, folders only or the last ones opened
-- Five icons for the Dock tile
+- Nine icons for the Dock tile, four of them from the Launchpad of the past
 - Live icons, optional app names, fly-in animation
 - Tells you when a new version is out, and can install it by itself
 
@@ -49,4 +49,4 @@ You need Xcode. The first build also downloads dmgbuild, which lays out the inst
 
 ## License
 
-MIT
+MIT, except the four Launchpad icons (`Resources/icon-Launchpad *.png`): they are © Apple Inc., included as a tribute and not covered by this license.
