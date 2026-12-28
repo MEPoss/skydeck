@@ -10,6 +10,8 @@ Skydeck is an independent project, not affiliated with Apple.
 
 <p align="center"><img src="docs/settings.png" width="560" alt="Skydeck settings"></p>
 
+<p align="center"><img src="docs/icons.png" width="560" alt="The nine icons: Skydeck, Pathfinder, Meda, Pantry, Lexi and four Launchpad icons from OS X 10.7 to macOS 15"></p>
+
 ## Features
 
 - Full screen or in a window, with folders and search
@@ -18,7 +20,7 @@ Skydeck is an independent project, not affiliated with Apple.
 - Drag to rearrange; ⌘Z undoes moves made in the current session
 - Open with ⌥Space, a hot corner, a thumb-and-three-fingers pinch or a Dock tile
 - Right-click the Dock tile to open an app without the launcher: all apps, folders only or the last ones opened
-- Nine icons for the Dock tile, four of them from the Launchpad of the past
+- Nine icons for the Dock tile, four of them from the Launchpad of the past, with the systems they come from
 - Live icons, optional app names, fly-in animation
 - Tells you when a new version is out, and can install it by itself
 
