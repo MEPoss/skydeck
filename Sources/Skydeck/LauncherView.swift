@@ -153,6 +153,7 @@ struct MenuBarCover: View {
 struct LauncherView: View {
     @ObservedObject var model: LauncherModel
     @ObservedObject var settings = Settings.shared
+    @ObservedObject private var updates = Updates.shared
     @FocusState private var focused: Bool
     @State private var drag: CGFloat = 0
     @State private var dragged: Dragged?
@@ -294,7 +295,12 @@ struct LauncherView: View {
         }
         .buttonStyle(.plain)
         .glassEffect(.regular.interactive(), in: Circle())
-        .help("Settings")
+        .overlay(alignment: .topTrailing) {
+            if updates.available != nil {
+                Circle().fill(.red).frame(width: 10, height: 10).allowsHitTesting(false)
+            }
+        }
+        .help(updates.available.map { "Settings: Skydeck \($0) is available" } ?? "Settings")
     }
 
     private func dragging(_ grid: Grid, items: [Slot], panel: Panel) -> some Gesture {

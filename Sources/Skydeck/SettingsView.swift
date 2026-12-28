@@ -39,6 +39,7 @@ struct SettingsView: View {
     @ObservedObject var model: LauncherModel
     @ObservedObject var settings: Settings
     let recording: (Bool) -> Void
+    @ObservedObject private var updates = Updates.shared
     @State private var pane = Pane.general
 
     var body: some View {
@@ -92,6 +93,13 @@ struct SettingsView: View {
     }
 
     @ViewBuilder private var general: some View {
+        if let version = updates.available {
+            Section {
+                LabeledContent("Skydeck \(version) is available") {
+                    Button("Update…") { updates.check() }.buttonStyle(.borderedProminent)
+                }
+            }
+        }
         Section {
             Toggle("Launch at login", isOn: Binding(
                 get: { settings.launchAtLogin }, set: { settings.launchAtLogin = $0 }))
@@ -118,6 +126,11 @@ struct SettingsView: View {
             Toggle("Pinch with thumb and three fingers", isOn: $settings.pinch)
         }
         Section { Toggle("Dock Tile", isOn: $settings.dockTile) }
+        Section {
+            Toggle("Check for updates automatically", isOn: $updates.checks)
+            Toggle("Install updates automatically", isOn: $updates.installs)
+                .disabled(!updates.checks)
+        }
     }
 
     @ViewBuilder private var launchpad: some View {
@@ -171,6 +184,9 @@ struct SettingsView: View {
                 .padding(.top, 8)
             Text("Version \(AppInfo.version)").font(.system(size: 15)).foregroundStyle(.secondary)
                 .padding(.top, 2)
+            Button("Check for Updates…") { updates.check() }
+                .disabled(!updates.canCheck)
+                .padding(.top, 12)
 
             portfolioCard.padding(.top, 28)
 

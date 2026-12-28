@@ -1,6 +1,7 @@
 #!/bin/bash
 # Compila e crea Skydeck.app in questa cartella.
 set -e
+VERSION=0.5.0
 cd "$(dirname "$0")"
 swift build -c release
 APP=Skydeck.app
@@ -22,13 +23,26 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <key>CFBundleIdentifier</key><string>org.example.skydeck</string>
 <key>CFBundleName</key><string>Skydeck</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.4.19</string>
+<key>CFBundleShortVersionString</key><string>$VERSION</string>
+<key>CFBundleVersion</key><string>$VERSION</string>
+<key>SUFeedURL</key><string>https://github.com/MEPoss/skydeck/releases/latest/download/appcast.xml</string>
+<key>SUPublicEDKey</key><string>pGTqcac+VL5gENIVrwPAyhLH0ovhko+pypt5ICD4xJM=</string>
+<key>SUEnableAutomaticChecks</key><true/>
+<key>SUVerifyUpdateBeforeExtraction</key><true/>
 <key>LSMinimumSystemVersion</key><string>26.0</string>
 <key>LSUIElement</key><true/>
 <key>CFBundleIconName</key><string>Skydeck</string>
 <key>CFBundleIconFile</key><string>Skydeck</string>
 </dict></plist>
 PLIST
+# Sparkle, per gli aggiornamenti: solo arm64 e senza i servizi per le app in sandbox.
+FW="$APP/Contents/Frameworks/Sparkle.framework"
+mkdir -p "$APP/Contents/Frameworks"
+ditto --arch arm64 .build/artifacts/sparkle/Sparkle/Sparkle.xcframework/macos-arm64_x86_64/Sparkle.framework "$FW"
+rm -rf "$FW/XPCServices" "$FW/Versions/B/XPCServices"
+codesign --force --sign - "$FW/Versions/B/Autoupdate"
+codesign --force --sign - "$FW/Versions/B/Updater.app"
+codesign --force --sign - "$FW"
 codesign --force --sign - "$APP"
 STAGE=$(mktemp -d)
 cp -R "$APP" "$STAGE/"

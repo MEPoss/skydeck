@@ -17,6 +17,7 @@ Skydeck is an independent project, not affiliated with Apple.
 - Drag to rearrange; ⌘Z undoes moves made in the current session
 - Open with ⌥Space, a hot corner, a thumb-and-three-fingers pinch or a Dock tile
 - Live icons, optional app names, fly-in animation
+- Tells you when a new version is out, and can install it by itself
 
 ## Requirements
 
@@ -29,6 +30,10 @@ macOS 26 or later, on a Mac with Apple silicon.
 3. The app is not notarized by Apple, so macOS blocks the first launch. Open **System Settings > Privacy & Security** and click **Open Anyway**.
 
 The pinch gesture relies on a private macOS framework, so a system update can break it.
+
+## Updates
+
+Once a day Skydeck asks GitHub whether there is a newer version. As with any visit, GitHub sees your IP address; nothing else is sent. You can turn this off in the settings, where you can also let updates install by themselves. Updates are handled by [Sparkle](https://sparkle-project.org) and must be signed with Skydeck's key.
 
 ## Build
 

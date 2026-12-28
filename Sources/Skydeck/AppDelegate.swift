@@ -48,8 +48,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NotificationCenter.default.addObserver(
             forName: NSApplication.didResignActiveNotification, object: nil, queue: .main
         ) { [weak self] _ in self?.hide() }
+        Updates.shared.busy = { [weak self] in
+            self?.visible == true || self?.settingsWindow?.isVisible == true
+        }
+        Updates.shared.start()
         // Opening the app shows the launcher, otherwise nothing visible happens.
-        DispatchQueue.main.async { self.show() }
+        if !Updates.relaunchedQuietly() { DispatchQueue.main.async { self.show() } }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
