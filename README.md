@@ -37,7 +37,7 @@ Once a day Skydeck asks GitHub whether there is a newer version. As with any vis
 
 ## Build
 
-You need Xcode.
+You need Xcode. The first build also downloads dmgbuild, which lays out the installer window.
 
 ```bash
 ./build.sh        # Apple silicon
