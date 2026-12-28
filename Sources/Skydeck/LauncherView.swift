@@ -917,8 +917,9 @@ private struct FolderView: View {
     var body: some View {
         ZStack {
             // Click outside closes.
-            // The grid behind is blurred by LauncherView, this only dims it a little.
-            Color.black.opacity(0.08)
+            // The grid behind is blurred by LauncherView. No dimming here: it would stop below the
+            // strip over the menu bar, which is a window of its own (MenuBarCover).
+            Color.black.opacity(0.001)
                 .onTapGesture { model.openFolder = nil }
             if panel.big {
                 large.position(x: panel.frame.midX, y: panel.frame.midY)

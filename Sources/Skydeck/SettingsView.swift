@@ -52,16 +52,21 @@ private struct IconChoice: View {
             VStack(spacing: 3) {
                 Image(nsImage: image ?? NSImage()).resizable().frame(width: 48, height: 48)
                     .scaleEffect(hover ? 1.06 : 1)
+                Text(icon.name).font(.caption)
+                if let system = icon.system {
+                    Text(system).font(.caption2).foregroundStyle(.secondary)
+                }
                 Circle().fill(.tint).frame(width: 5, height: 5).opacity(selected ? 1 : 0)
             }
+            .lineLimit(1)
+            .frame(width: 84)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .onHover { hover = $0 }
         .animation(.easeOut(duration: 0.15), value: hover)
         .onAppear { image = icon.image }
-        .help(icon.rawValue)
-        .accessibilityLabel(icon.rawValue)
+        .accessibilityLabel([icon.name, icon.system].compactMap { $0 }.joined(separator: ", "))
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
@@ -144,8 +149,9 @@ struct SettingsView: View {
             }
             .help("What a right click on the Dock tile shows")
             .disabled(!settings.dockTile)
-            LabeledContent("App icon") {
-                VStack(alignment: .trailing, spacing: 6) {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("App icon")
+                VStack(alignment: .leading, spacing: 6) {
                     icons(AppIcon.own)
                     icons(AppIcon.classic)
                 }
@@ -161,7 +167,7 @@ struct SettingsView: View {
     }
 
     private func icons(_ icons: [AppIcon]) -> some View {
-        HStack(spacing: 8) {
+        HStack(alignment: .top, spacing: 0) {
             ForEach(icons) { icon in
                 IconChoice(icon: icon, selected: settings.appIcon == icon) { settings.appIcon = icon }
             }
