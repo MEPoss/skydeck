@@ -51,7 +51,6 @@ private struct Opening {
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    private let introDue = Intro.isDue   // before the model, which saves its first data
     private let model = LauncherModel()
     private var intro: Intro?
     private var panel: LauncherPanel!
@@ -120,11 +119,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         Updates.shared.start()
         // Opening the app shows the launcher, otherwise nothing visible happens.
-        if !Updates.relaunchedQuietly() { DispatchQueue.main.async { self.introDue ? self.playIntro() : self.show() } }
+        if !Updates.relaunchedQuietly() { DispatchQueue.main.async { self.show() } }
     }
 
     private func playIntro() {
-        guard settings.displayMode == .full else { return show() }
         intro = Intro(on: chosenScreen(), openLauncher: { [weak self] in
             guard let self else { return }
             self.openedBefore = true   // the icons have already flown in
@@ -148,7 +146,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // Double-clicking the icon again while already running.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if Intro.always, intro == nil, !visible { playIntro() } else { show() }
+        show()
         return false
     }
 
@@ -399,7 +397,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func show() {
         // An update alert would leave the launcher open but deaf to clicks.
         guard !visible, intro == nil, NSApp.modalWindow == nil else { return }
-        present(preview: false)
+        if Intro.isDue, settings.displayMode == .full { playIntro() } else { present(preview: false) }
     }
 
     /// Opens the launcher, or shows it behind the settings.

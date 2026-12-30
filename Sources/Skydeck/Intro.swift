@@ -2,11 +2,12 @@ import AVFoundation
 import MetalKit
 import SwiftUI
 
-/// The first launch: a full screen animation with its sound, which ends by turning into the launcher.
+/// The first opening: a full screen animation with its sound, which ends by turning into the launcher.
 /// The launcher opens underneath as soon as the picture covers the desktop.
 final class Intro: NSObject, MTKViewDelegate {
-    /// Nothing saved yet means a new installation, not an update. Read it before LauncherModel is made.
-    static let isDue = always || UserDefaults.standard.object(forKey: "baseline") == nil
+    private static let seenKey = "introSeen"
+    /// Once for everyone, whether Skydeck is new or was updated from a version without it.
+    static var isDue: Bool { always || !UserDefaults.standard.bool(forKey: seenKey) }
     /// Only in the test copy: plays every time.
     static let always = Bundle.main.object(forInfoDictionaryKey: "SkydeckAlwaysPlaysIntro") as? Bool == true
 
@@ -52,6 +53,7 @@ final class Intro: NSObject, MTKViewDelegate {
 
     private func begin(_ scene: IntroScene?, _ sound: AVAudioPlayer?) {
         guard !leaving else { return }
+        UserDefaults.standard.set(true, forKey: Self.seenKey)
         guard let scene else {   // no Metal: straight to the launcher
             leaving = true
             openLauncher()
