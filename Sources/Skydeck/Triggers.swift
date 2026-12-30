@@ -60,6 +60,7 @@ final class PinchWatcher {
     private var arrivals: IONotificationPortRef?
     fileprivate var startSpread: Float = 0
     fileprivate var fired = false
+    private var lastFrame = 0.0
 
     /// macOS recreates the trackpad after sleep (and when one is connected), which silently
     /// drops our callback: listen again every time one appears.
@@ -116,13 +117,17 @@ final class PinchWatcher {
 
     /// `touches` is an array of 96-byte records; normalized x/y sit at offsets 32 and 36.
     fileprivate func frame(_ touches: UnsafeMutableRawPointer?, _ count: Int) {
+        // After a pinch wait for the hand to leave: relaxing the fingers would count as a spread.
+        let now = ProcessInfo.processInfo.systemUptime
+        if count == 0 || now - lastFrame > 0.3 { fired = false }
+        lastFrame = now
         guard let touches, count >= 4 else {
             if progress > 0 {
                 let close = progress >= 0.5
                 progress = 0
                 DispatchQueue.main.async { self.spreadEnded(close) }
             }
-            startSpread = 0; fired = false
+            startSpread = 0
             return
         }
         let points = (0..<count).map { i -> (Float, Float) in
@@ -140,10 +145,10 @@ final class PinchWatcher {
         }
         guard !fired else { return }
         // A small dead zone, so that resting or scrolling fingers do nothing.
-        let now = min(max(CGFloat(spread / startSpread - 1.05) / 0.55, 0), 1)
-        if now != progress {
-            progress = now
-            DispatchQueue.main.async { self.spreading(now) }
+        let opened = min(max(CGFloat(spread / startSpread - 1.05) / 0.55, 0), 1)
+        if opened != progress {
+            progress = opened
+            DispatchQueue.main.async { self.spreading(opened) }
         }
     }
 }

@@ -30,6 +30,26 @@ enum LauncherWindow {
     }()
 }
 
+/// The gesture that opens the launcher can take the focus away from it right after: a pinch that
+/// also presses the trackpad ends as a click for the Finder, and a swipe between desktops ends by
+/// activating the app found there. Neither means that the user wants to leave.
+private struct Opening {
+    private let time = Date()
+
+    /// Times only: counting the clicks fails, as utilities that remap the trackpad add their own.
+    var explainsLosingFocus: Bool {
+        func since(_ event: CGEventType) -> Double {
+            CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: event)
+        }
+        let age = Date().timeIntervalSince(time)
+        // The Finder cannot be clicked: the launcher covers it.
+        let finder = NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.apple.finder"
+        let pressedAfter = since(.leftMouseDown) < age - 0.3   // a click of its own, not the pinch's
+        if age < 1.2 { return finder || !pressedAfter }
+        return finder && !pressedAfter && since(.leftMouseUp) < 0.5   // a pinch held down for long
+    }
+}
+
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let model = LauncherModel()
     private var panel: LauncherPanel!
@@ -41,6 +61,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem?
     private var hotKeyRef: EventHotKeyRef?
     private var visible = false
+    private var opening: Opening?
     private var closing = 0   // counts hide(), so a stale one does nothing
     private let settings = Settings.shared
     private let corner = HotCornerWatcher()
@@ -83,7 +104,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .sink { [weak self] in self?.apply() }
         NotificationCenter.default.addObserver(
             forName: NSApplication.didResignActiveNotification, object: nil, queue: .main
-        ) { [weak self] _ in self?.hide() }
+        ) { [weak self] _ in
+            guard let self else { return }
+            if self.opening?.explainsLosingFocus == true, !self.model.previewing { self.takeFocusBack() } else { self.hide() }
+        }
         Updates.shared.busy = { [weak self] in
             self?.visible == true || self?.settingsWindow?.isVisible == true
         }
@@ -122,6 +146,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = false
+        // Panels vanish at once when another app comes forward, even for a moment: hide() decides.
+        panel.hidesOnDeactivate = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
 
         blur.blendingMode = .behindWindow
@@ -149,6 +175,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         cover.backgroundColor = .clear
         cover.hasShadow = false
         cover.ignoresMouseEvents = true
+        cover.hidesOnDeactivate = false
         cover.collectionBehavior = panel.collectionBehavior
         let height = max(screen.frame.maxY - screen.visibleFrame.maxY, NSStatusBar.system.thickness,
                          screen.safeAreaInsets.top)
@@ -227,7 +254,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func revealDock(after delay: TimeInterval) {
         func wanted() -> Bool { visible && model.spread == 0 && settings.showDock && settings.displayMode == .full }
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
-            guard self != nil, wanted() else { return }
+            guard let self, wanted() else { return }
+            // On a busy Mac the fade can take longer than the delay.
+            guard self.panel.alphaValue >= 1 else { return self.revealDock(after: 0.05) }
             DockReveal.show()
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
                 guard let screen = self?.screen, wanted() else { return }
@@ -332,6 +361,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.selection = []
         model.query = ""
         if opening {
+            self.opening = Opening()
             model.refresh()
             model.spread = 0
             model.page = 0
@@ -415,6 +445,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             menuBarCover?.animator().alphaValue = 1
         }
         revealDock(after: 0.25)
+    }
+
+    private func takeFocusBack() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.visible, !self.model.previewing else { return }
+            NSApp.activate(ignoringOtherApps: true)
+            self.panel.makeKeyAndOrderFront(nil)
+        }
     }
 
     private func hide() {
