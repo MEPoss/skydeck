@@ -2,7 +2,7 @@
 # Compila e crea Skydeck.app in questa cartella.
 # Uso: ./build.sh (Apple silicon) oppure ./build.sh intel (crea Skydeck-Intel.dmg, senza toccare gli altri file)
 set -e
-VERSION=0.8.1
+VERSION=0.8.2
 cd "$(dirname "$0")"
 if [ "$1" = intel ]; then
   ARCH=x86_64; SCRATCH=.build/intel; APP=$SCRATCH/app/Skydeck.app; DMG=Skydeck-Intel.dmg; FEED=appcast-intel.xml

@@ -129,9 +129,9 @@ final class IntroScene {
         let forming = Self.spring(t - T.icon + 0.12, time: 0.42)
         let breath = 1 - 0.09 * smooth(T.burst - 0.55, T.burst - 0.02, t)   // drawn in before opening
         let side = min(w, h) * 0.36 * breath
-        let half = side * 0.092
+        let half = side * 0.1016
         let spread = 1 + 0.34 * (1 - forming)   // looser, until they become the icon
-        let stepX = side * 0.2355 * spread, stepY = side * 0.2195 * spread
+        let step = side * 0.2383 * spread
 
         var u = Uniforms()
         u.screen = SIMD4(Float(w), Float(h), Float(scale), Float(t))
@@ -147,7 +147,8 @@ final class IntroScene {
         let born = Self.spring(t - 0.45, time: 0.7, damping: 0.6)
         let leaving = smooth(0, 0.42, since)
         let turn = -2.4 * (1 - Self.glide((t - 0.45) / 3.4)) + 1.6 * pow(max(0, t - T.burst + 0.55), 2)
-        let starSize = half * 1.36 * born * (1 + 0.10 * beat) * (1 + 0.9 * smooth(0, 0.2, since)) * (1 - leaving)
+        // A tile among the others until they become the icon, then it grows over them.
+        let starSize = half * (1.36 + 0.44 * forming) * born * (1 + 0.10 * beat) * (1 + 0.9 * smooth(0, 0.2, since)) * (1 - leaving)
         let calm = 1 - 0.62 * smooth(T.icon - 0.1, T.icon + 0.7, t)
         let flash = since < 0 ? pow(smooth(T.burst - 0.5, T.burst, t), 2) * 0.9 : 1.9 * exp(-since / 0.2)
         u.star = SIMD4(Float(cx), Float(cy), Float(starSize), Float(turn))
@@ -168,14 +169,14 @@ final class IntroScene {
                 let out = Self.spring(s, time: 0.36, damping: 0.66), grown = Self.spring(s, time: 0.42, damping: 0.7)
                 let float = (1 - forming) * smooth(0.3, 1.2, s) * half * 0.07   // barely adrift
                 var tile = Tile()
-                tile.place = SIMD4(Float(cx + spot.x * stepX * out + float * sin(t * 1.7 + Double(i) * 2.2)),
-                                   Float(cy + spot.y * stepY * out + float * cos(t * 1.4 + Double(i) * 1.3)),
-                                   Float(half * max(0.05, grown)), Float(1 - 0.455 * smooth(0.12, 0.6, s)))
+                tile.place = SIMD4(Float(cx + spot.x * step * out + float * sin(t * 1.7 + Double(i) * 2.2)),
+                                   Float(cy + spot.y * step * out + float * cos(t * 1.4 + Double(i) * 1.3)),
+                                   Float(half * max(0.05, grown)), Float(1 - 0.423 * smooth(0.12, 0.6, s)))
                 tile.look = SIMD4(Float(solid), Float(exp(-s / 0.45) + 0.8 * exp(-abs(t - T.icon - 0.08) / 0.16)), Float(smooth(0, 0.1, s)), 0)
                 tiles.append(tile)
             }
         } else {
-            tiles = flight(since, center: (cx, cy), half: half, step: (stepX, stepY))
+            tiles = flight(since, center: (cx, cy), half: half, step: (step, step))
         }
         return (u, tiles)
     }
@@ -204,7 +205,7 @@ final class IntroScene {
             let end = target.side * 0.4025, first = used.insert(from).inserted
             var tile = Tile()
             tile.place = SIMD4(Float(c.x + x * cos(bend) - y * sin(bend)), Float(c.y + x * sin(bend) + y * cos(bend)),
-                               Float(half + (end - half) * p), Float(0.545 - 0.095 * p))
+                               Float(half + (end - half) * p), Float(0.577 - 0.127 * p))
             let landing = Self.smooth(0.42, 0.93, p)
             tile.look = SIMD4(Float(0.88 - 0.55 * Self.smooth(0, 0.4, p)), Float(1.1 * exp(-max(0, s) / 0.25)),
                               Float(first ? 1 : Self.smooth(0.06, 0.32, p)), Float(target.picture == nil ? 0 : landing))
@@ -214,7 +215,7 @@ final class IntroScene {
         for (i, spot) in Self.ring.enumerated() where !used.contains(i) {   // no icon on that side
             let p = Self.glide(since / 0.8)
             var tile = Tile()
-            tile.place = SIMD4(Float(c.x + spot.x * step.x * (1 + 3 * p)), Float(c.y + spot.y * step.y * (1 + 3 * p)), Float(half), 0.545)
+            tile.place = SIMD4(Float(c.x + spot.x * step.x * (1 + 3 * p)), Float(c.y + spot.y * step.y * (1 + 3 * p)), Float(half), 0.577)
             tile.look = SIMD4(0.6, 0, Float(1 - Self.smooth(0.1, 0.6, p)), 0)
             tiles.append(tile)
         }
@@ -314,12 +315,14 @@ final class IntroScene {
             float in = clamp(0.5 - s / px, 0.0, 1.0) * u.plate.y;
             if (in > 0.0) {
                 float2 v = from / h;
-                float3 plate = mix(float3(0.285, 0.278, 0.385), float3(0.050, 0.042, 0.130), saturate(v.y * 0.5 + 0.5));
-                float2 g = v * 15.0; g.y += u.screen.w * 0.22;   // the fine rain of the icon
-                float2 gi = floor(g), gf = fract(g) - 0.5;
-                float2 off = float2(hash(gi + 3.0), hash(gi + 19.0)) * 0.5 - 0.25;
-                float drop = smoothstep(0.075, 0.03, abs(gf.x - off.x)) * smoothstep(0.24, 0.12, abs(gf.y - off.y)) * step(0.5, hash(gi + 61.0));
-                plate += drop * 0.17;
+                float3 plate = mix(float3(0.320, 0.281, 0.487), float3(0.041, 0.033, 0.157), saturate(v.y * 0.5 + 0.5));
+                float2 g = v * 6.5, gi = floor(g);   // a few small stars, only around the tiles
+                float2 off = float2(hash(gi + 3.0), hash(gi + 19.0)) * 0.4 - 0.2;
+                float2 mid = abs(gi + 0.5 + off) / 6.5;
+                float far = max(mid.x, mid.y);
+                float little = starShape(fract(g) - 0.5 - off, 0.07 + 0.07 * hash(gi + 31.0), 0.0) * h / 6.5;
+                plate += clamp(0.5 - little / px, 0.0, 1.0) * step(0.55, hash(gi + 61.0)) * step(0.77, far) * step(far, 0.92)
+                       * (0.18 + 0.32 * hash(gi + 83.0));
                 float edge = exp(s / (h * 0.022));
                 plate += edge * (0.16 + 0.30 * saturate(-v.y)) * lilac;
                 float sweep = dot(v, normalize(float2(0.8, 0.6))) - u.plate.z;
@@ -393,7 +396,10 @@ final class IntroScene {
                 g = float3(cr.r + glowR.r, cg.g + glowG.g, cb.b + glowB.b);
                 g = g * 1.12 + 0.035;
 
-                float3 paint = mix(float3(0.835, 0.755, 0.965), float3(0.735, 0.640, 0.900), saturate(p.y / h * 0.5 + 0.5));
+                // One gradient runs down all the tiles, as in the icon.
+                float down = saturate((in.point.y - u.star.y) / max(u.plate.x, 1.0) / 1.36 + 0.5);
+                float3 paint = mix(mix(float3(0.815, 0.762, 0.935), float3(0.608, 0.559, 0.762), saturate(down * 2.0)),
+                                   float3(0.330, 0.288, 0.500), saturate(down * 2.0 - 1.0));
                 g = mix(g, paint, solid * 0.92);
                 // Lit from above, and by the star, which is what the inner edges face.
                 float2 toStar = u.star.xy - in.point;
@@ -430,11 +436,16 @@ final class IntroScene {
         float r = u.star.z;
         if (r < 0.2) { return float4(0); }
         float d = starShape(in.local, r, u.star.w), px = 1.0 / u.screen.z;
-        float a = clamp(0.5 - d / px, 0.0, 1.0) * u.glow.w;
-        // White while it shines, the lilac of the icon when it calms down.
-        float3 col = mix(float3(0.84, 0.76, 0.965), float3(1.0, 0.985, 1.0), saturate(u.glow.x * 1.5 - 0.35));
+        float a = clamp(0.5 - d / px, 0.0, 1.0) * u.glow.w, shine = saturate(u.glow.x * 1.5 - 0.35);
+        // White while it shines, the soft lilac of the icon when it calms down.
+        float3 calm = mix(float3(0.99, 0.99, 1.0), float3(0.74, 0.70, 0.84), saturate(in.local.y / r * 0.5 + 0.5));
+        float3 col = mix(calm, float3(1.0, 0.985, 1.0), shine);
         col += exp(d / (r * 0.05)) * 0.12;
-        return float4(saturate(col), 1.0) * a;
+        // Its shadow on the tiles, once it is above them.
+        float under = starShape(in.local - float2(0, r * 0.07), r, u.star.w);
+        float shade = 0.34 * exp(-max(under, 0.0) / (r * 0.10)) * (1.0 - shine) * u.glow.w * u.plate.y
+                    * smoothstep(1.3, 1.05, max(abs(in.local.x), abs(in.local.y)) / r);
+        return float4(saturate(col) * a, a + shade * (1.0 - a));
     }
     """
 }

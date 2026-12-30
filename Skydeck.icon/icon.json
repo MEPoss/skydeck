@@ -1,56 +1,83 @@
 {
-  "fill": {
-    "linear-gradient": [
-      "display-p3:0.28518,0.27764,0.37738,1.00000",
-      "display-p3:0.04207,0.03481,0.11671,1.00000"
-    ]
-  },
   "groups": [
     {
+      "name": "stella",
       "layers": [
         {
-          "blend-mode": "darken",
-          "fill": {
-            "automatic-gradient": "display-p3:0.84546,0.77114,0.96783,1.00000"
-          },
-          "glass": true,
-          "hidden": false,
-          "image-name": "Frame 2.svg",
-          "name": "Frame 2",
-          "position": {
-            "scale": 0.85,
-            "translation-in-points": [
-              0,
-              0
-            ]
-          }
-        },
-        {
-          "blend-mode": "normal",
           "fill": "none",
           "glass": true,
-          "hidden": false,
-          "image-name": "Group 1.svg",
-          "name": "Group 1"
+          "image-name": "stella.svg",
+          "name": "stella"
         }
       ],
-      "name": "Group",
+      "lighting": "individual",
+      "specular": true,
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.7
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.3
+      },
+      "refractivity": {
+        "enabled": true,
+        "strength": 0.4,
+        "depth": 0.2
+      }
+    },
+    {
+      "name": "app",
+      "layers": [
+        {
+          "fill": "none",
+          "glass": true,
+          "image-name": "app.svg",
+          "name": "app"
+        }
+      ],
+      "lighting": "individual",
+      "specular": true,
       "shadow": {
         "kind": "neutral",
         "opacity": 0.5
       },
       "translucency": {
         "enabled": true,
-        "value": 0.5
+        "value": 0.4
+      }
+    },
+    {
+      "name": "cielo",
+      "layers": [
+        {
+          "fill": "none",
+          "glass": false,
+          "image-name": "cielo.svg",
+          "name": "cielo"
+        }
+      ],
+      "lighting": "individual",
+      "specular": false,
+      "shadow": {
+        "kind": "none",
+        "opacity": 0.5
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0
       }
     }
   ],
   "supported-platforms": {
-    "circles": [
-      "watchOS"
-    ],
     "squares": [
       "macOS"
+    ]
+  },
+  "fill": {
+    "linear-gradient": [
+      "display-p3:0.24,0.20,0.40,1",
+      "display-p3:0.04,0.03,0.12,1"
     ]
   }
 }
