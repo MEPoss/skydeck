@@ -261,7 +261,7 @@ struct LauncherView: View {
                             .padding(.bottom, dotsBottom)
                     }
                 }
-                .blur(radius: model.openFolder == nil ? 0 : 22)
+                .blur(radius: model.openFolder == nil && model.prompt == nil ? 0 : 22)
                 if let lasso {
                     Rectangle()
                         .fill(.white.opacity(0.14))
@@ -273,11 +273,16 @@ struct LauncherView: View {
                 if let id = model.openFolder, let folder = model.folder(id) {
                     FolderView(model: model, folder: folder, hidden: dragged?.slot.app,
                                panel: folderPanel(geo.size), scroll: $folderScroll)
+                        .blur(radius: model.prompt == nil ? 0 : 22)
                         .transition(.opacity.combined(with: .scale(scale: 0.92)))
                 }
                 if let dragged {
                     followers(dragged, scale: scale)
                     floating(dragged, scale: scale)
+                }
+                if let prompt = model.prompt {
+                    TrashPromptView(model: model, prompt: prompt)
+                        .transition(.opacity.combined(with: .scale(scale: 0.92)))
                 }
                 if model.previewing {
                     Color.black.opacity(0.001).onTapGesture { model.onPreviewClick() }
@@ -288,12 +293,16 @@ struct LauncherView: View {
             .animation(Metrics.pageSpring, value: settings.sortBy)
             .onChange(of: settings.sortBy) { model.selection = [] }
             .animation(.spring(response: 0.32, dampingFraction: 0.86), value: model.openFolder)
+            .animation(.spring(response: 0.32, dampingFraction: 0.86), value: model.prompt == nil)
             .contentShape(Rectangle())
             // One gesture for the whole screen: it survives a page turn, a cell would not.
             .gesture(dragging(grid, items: items, panel: folderPanel(geo.size), height: h))
             .coordinateSpace(.named("launcher"))
             .background { Backdrop(model: model, size: geo.size) }
             .clipShape(RoundedRectangle(cornerRadius: windowed ? LauncherWindow.radius : 0, style: .continuous))
+            .onChange(of: dragged.map { [$0.center.x, $0.center.y, $0.landing ? 1 : 0] }) {
+                lift(scale: scale, height: h)
+            }
             .onAppear { model.setPageCount(pages) }
             .onChange(of: pages) { _, n in model.setPageCount(n) }
             .onChange(of: model.shown) { _, s in
@@ -427,7 +436,7 @@ struct LauncherView: View {
     private func dragging(_ grid: Grid, items: [Slot], panel: Panel, height: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 6, coordinateSpace: .named("launcher"))
             .onChanged { v in
-                if onDock || model.previewing { return }
+                if onDock || model.previewing || model.prompt != nil { return }
                 if dragged == nil || dragged?.landing == true {
                     if let id = model.openFolder {
                         // Sorted by name there is no place to choose.
@@ -475,7 +484,7 @@ struct LauncherView: View {
                     dragged = d
                     return
                 }
-                if handToDock(d) { return }
+                if handToDock(d, scale: grid.scale) { return }
                 d.target = target(for: d.slot, at: v.location, grid: grid, items: items)
                 dragged = d
                 if settings.browsing == .scroll { scrollGrid(at: v.location.y, height: height, grid: grid) }
@@ -507,12 +516,26 @@ struct LauncherView: View {
             }
     }
 
+    /// Near the Dock the icon is also drawn above it.
+    private func lift(scale: CGFloat, height: CGFloat) {
+        guard let d = dragged, !d.landing, settings.showDock, !model.windowed else { return DockDrag.shared.lower() }
+        DockDrag.shared.lift(ZStack { followers(d, scale: scale); floating(d, scale: scale) },
+                             visible: d.center.y + Metrics.cellH * scale > height - model.dockInset)
+    }
+
     /// Over the Dock the drag becomes a system one. The grid layout stays as it was.
-    private func handToDock(_ d: Dragged) -> Bool {
+    private func handToDock(_ d: Dragged, scale: CGFloat) -> Bool {
         guard settings.showDock, !model.windowed, d.slot.folder == nil,
               DockDrag.pointerIsOnDock(inset: model.dockInset) else { return false }
         let urls = (d.group.isEmpty ? [d.slot.id] : d.group).compactMap { model.app($0)?.url }
-        guard DockDrag.shared.begin(urls, onEnd: { onDock = false }) else { return false }
+        let ids = urls.map(\.path)
+        // The icon is at the top of its cell, above the name.
+        let offset = CGSize(width: d.grab.width,
+                            height: d.grab.height - (Metrics.cellH - Metrics.icon) / 2 * scale * 1.08)
+        guard DockDrag.shared.begin(urls, size: Metrics.icon * scale * 1.08, offset: offset, onEnd: { trashed in
+            onDock = false
+            if trashed { model.askToTrash(ids) }
+        }) else { return false }
         onDock = true
         turning?.cancel()
         turning = nil
@@ -824,6 +847,7 @@ private struct SlotCell: View {
                         model.launch(app)
                     }
                 }
+                .contextMenu { AppMenu(model: model, app: app) }
         }
     }
 }
@@ -1003,6 +1027,7 @@ private struct FolderView: View {
     private func cell(_ app: AppItem, size: CGFloat) -> some View {
         AppCell(app: app, isNew: model.isNew(app), size: size)
             .onTapGesture { model.launch(app) }
+            .contextMenu { AppMenu(model: model, app: app) }
             .opacity(hidden == app.id ? 0 : 1)
     }
 

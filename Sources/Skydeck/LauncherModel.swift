@@ -31,6 +31,11 @@ final class LauncherModel: ObservableObject {
         max(1, (folder.apps.count + Self.folderPageSize - 1) / Self.folderPageSize)
     }
     var pageCount = 1
+    /// A question or a message over the grid, about uninstalling.
+    @Published var prompt: TrashPrompt?
+    /// macOS is moving apps to the Trash, maybe asking for a password.
+    var trashing = false
+    var onTrashed: () -> Void = {}
     var onClose: () -> Void = {}
     var onSettings: () -> Void = {}
     var onRestart: () -> Void = {}

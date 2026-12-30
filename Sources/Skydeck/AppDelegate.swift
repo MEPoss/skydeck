@@ -86,6 +86,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         installHotKeyHandler()
         installMonitors()
         model.onSettings = { [weak self] in self?.openSettings() }
+        model.onTrashed = { [weak self] in
+            if !NSApp.isActive { self?.takeFocusBack() }
+        }
         model.onRestart = { [weak self] in self?.restart() }
         model.onPreviewClick = { [weak self] in self?.settingsWindow?.close() }
         Updates.shared.makeRoom = { [weak self] in self?.hide() }
@@ -105,7 +108,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NotificationCenter.default.addObserver(
             forName: NSApplication.didResignActiveNotification, object: nil, queue: .main
         ) { [weak self] _ in
-            guard let self else { return }
+            // A password request takes the focus: the launcher waits behind it.
+            guard let self, !self.model.trashing else { return }
             if self.opening?.explainsLosingFocus == true, !self.model.previewing { self.takeFocusBack() } else { self.hide() }
         }
         Updates.shared.busy = { [weak self] in
@@ -304,12 +308,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func installMonitors() {
         NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] e in
             guard let self, self.visible, !self.model.previewing else { return e }
+            if self.model.prompt != nil { return nil }
             if self.model.openFolder != nil ? self.settings.bigFolders : self.settings.browsing == .scroll { return e }
             self.model.scroll(e)
             return nil
         }
         NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
             guard let self, self.visible, !self.model.previewing else { return e }
+            if self.model.prompt != nil, !(e.modifierFlags.contains(.command) && e.charactersIgnoringModifiers == "q") {
+                switch Int(e.keyCode) {
+                case kVK_Escape: self.model.prompt = nil
+                case kVK_Return, kVK_ANSI_KeypadEnter: self.model.confirmPrompt()
+                default: break
+                }
+                return nil
+            }
             if e.modifierFlags.contains(.command), e.charactersIgnoringModifiers == "z" {
                 self.model.undo(); return nil
             }
@@ -388,7 +401,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         idleTimer?.invalidate()
         guard !preview else { return }
         idleTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
-            guard let self, self.settings.closeAfter > 0 else { return }
+            guard let self, self.settings.closeAfter > 0, !self.model.trashing else { return }
             let idle = CGEventSource.secondsSinceLastEventType(
                 .combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
             if idle > Double(self.settings.closeAfter) { self.hide() }
@@ -458,6 +471,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func hide() {
         guard visible else { return }
         visible = false
+        model.prompt = nil
         settingsWindow?.level = .normal
         idleTimer?.invalidate()
         model.zoom = false
