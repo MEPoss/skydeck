@@ -22,6 +22,7 @@ Skydeck is an independent project, not affiliated with Apple.
 - Right-click the Dock tile to open an app without the launcher: all apps, folders only or the last ones opened
 - Nine icons for the Dock tile, four of them from the Launchpad of the past, with the systems they come from
 - Live icons, optional app names, fly-in animation
+- A full-screen intro with sound the first time you open it
 - Tells you when a new version is out, and can install it by itself
 
 ## Requirements

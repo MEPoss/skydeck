@@ -51,7 +51,9 @@ private struct Opening {
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    private let introDue = Intro.isDue   // before the model, which saves its first data
     private let model = LauncherModel()
+    private var intro: Intro?
     private var panel: LauncherPanel!
     private let blur = NSVisualEffectView()
     private var screen: NSScreen?
@@ -110,14 +112,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ) { [weak self] _ in
             // A password request takes the focus: the launcher waits behind it.
             guard let self, !self.model.trashing else { return }
+            if self.intro != nil, !self.visible { return }   // the intro is about to open the launcher
             if self.opening?.explainsLosingFocus == true, !self.model.previewing { self.takeFocusBack() } else { self.hide() }
         }
         Updates.shared.busy = { [weak self] in
-            self?.visible == true || self?.settingsWindow?.isVisible == true
+            self?.visible == true || self?.settingsWindow?.isVisible == true || self?.intro != nil
         }
         Updates.shared.start()
         // Opening the app shows the launcher, otherwise nothing visible happens.
-        if !Updates.relaunchedQuietly() { DispatchQueue.main.async { self.show() } }
+        if !Updates.relaunchedQuietly() { DispatchQueue.main.async { self.introDue ? self.playIntro() : self.show() } }
+    }
+
+    private func playIntro() {
+        guard settings.displayMode == .full else { return show() }
+        intro = Intro(on: chosenScreen(), openLauncher: { [weak self] in
+            guard let self else { return }
+            self.openedBefore = true   // the icons have already flown in
+            self.present(preview: false)
+        }, targets: { [weak self] in
+            guard let self else { return [] }
+            return self.model.places().map { slot, center, side in
+                IntroTarget(app: slot.app.flatMap(self.model.app), center: center, side: side)
+            }
+        }, finished: { [weak self] in
+            self?.intro = nil
+            if self?.visible == true, self?.model.previewing == false { self?.panel.makeKeyAndOrderFront(nil) }
+        })
+        intro?.play()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -127,7 +148,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // Double-clicking the icon again while already running.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        show()
+        if Intro.always, intro == nil, !visible { playIntro() } else { show() }
         return false
     }
 
@@ -271,6 +292,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// The launcher stays open behind, so every change shows at once.
     @objc func openSettings() {
+        intro?.cancel()
         if settingsWindow == nil {
             let window = SettingsWindow.make(model: model) { [weak self] recording in
                 guard let self else { return }
@@ -306,15 +328,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func installMonitors() {
+        NSEvent.addLocalMonitorForEvents(matching: [.scrollWheel, .keyDown]) { [weak self] e in
+            guard let intro = self?.intro else { return e }
+            if e.type == .keyDown {
+                if e.modifierFlags.contains(.command), e.charactersIgnoringModifiers == "q" { NSApp.terminate(nil) }
+                if [kVK_Escape, kVK_Space, kVK_Return, kVK_ANSI_KeypadEnter].contains(Int(e.keyCode)) { intro.skip() }
+            }
+            return nil
+        }
         NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] e in
-            guard let self, self.visible, !self.model.previewing else { return e }
+            guard let self, self.intro == nil, self.visible, !self.model.previewing else { return e }
             if self.model.prompt != nil { return nil }
             if self.model.openFolder != nil ? self.settings.bigFolders : self.settings.browsing == .scroll { return e }
             self.model.scroll(e)
             return nil
         }
         NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
-            guard let self, self.visible, !self.model.previewing else { return e }
+            guard let self, self.intro == nil, self.visible, !self.model.previewing else { return e }
             if self.model.prompt != nil, !(e.modifierFlags.contains(.command) && e.charactersIgnoringModifiers == "q") {
                 switch Int(e.keyCode) {
                 case kVK_Escape: self.model.prompt = nil
@@ -356,11 +386,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    @objc func toggle() { visible ? hide() : show() }
+    @objc func toggle() {
+        if let intro { intro.skip() } else if visible { hide() } else { show() }
+    }
+
+    private func chosenScreen() -> NSScreen {
+        let mouse = NSEvent.mouseLocation
+        let pointed = NSScreen.screens.first { $0.frame.contains(mouse) }
+        return (settings.openOn == .pointer ? pointed : NSScreen.screens.first) ?? NSScreen.main!
+    }
 
     private func show() {
         // An update alert would leave the launcher open but deaf to clicks.
-        guard !visible, NSApp.modalWindow == nil else { return }
+        guard !visible, intro == nil, NSApp.modalWindow == nil else { return }
         present(preview: false)
     }
 
@@ -378,9 +416,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             model.refresh()
             model.spread = 0
             model.page = 0
-            let mouse = NSEvent.mouseLocation
-            let pointed = NSScreen.screens.first { $0.frame.contains(mouse) }
-            screen = (settings.openOn == .pointer ? pointed : NSScreen.screens.first) ?? NSScreen.main!
+            screen = intro?.screen ?? chosenScreen()
             model.zoom = !preview && (settings.flyIn == .always || (settings.flyIn == .firstOpen && !openedBefore))
             if !preview { openedBefore = true }
             panel.alphaValue = 0
@@ -441,7 +477,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// The launcher comes apart under the fingers.
     private func follow(spread: CGFloat) {
-        guard visible else { return }
+        guard visible, intro == nil else { return }
         DockReveal.restore()   // the desktop is about to show through
         model.spread = spread
         panel.alphaValue = 1 - 0.7 * spread
@@ -449,7 +485,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func endSpread(close: Bool) {
-        guard visible else { return }
+        guard visible, intro == nil else { return }
         withAnimation(.spring(response: 0.3, dampingFraction: 0.86)) { model.spread = close ? 1 : 0 }
         if close { return hide() }   // fades out from where the fingers left it
         NSAnimationContext.runAnimationGroup { c in
@@ -470,6 +506,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func hide() {
         guard visible else { return }
+        intro?.cancel()
         visible = false
         model.prompt = nil
         settingsWindow?.level = .normal

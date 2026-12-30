@@ -304,6 +304,9 @@ struct LauncherView: View {
                 lift(scale: scale, height: h)
             }
             .onAppear { model.setPageCount(pages) }
+            .onChange(of: [w, top, scale, CGFloat(cols), CGFloat(rows), CGFloat(items.count), CGFloat(grid.page)], initial: true) {
+                model.places = { iconPlaces(items, grid: grid) }
+            }
             .onChange(of: pages) { _, n in model.setPageCount(n) }
             .onChange(of: model.shown) { _, s in
                 if s { focused = !model.previewing; gridPosition.scrollTo(edge: .top) } else { dragged = nil; lasso = nil; model.selection = []; turning?.cancel() }
@@ -317,6 +320,17 @@ struct LauncherView: View {
         var panel = Panel(screen: screen, big: settings.bigFolders, dockInset: model.dockInset)
         panel.scroll = folderScroll
         return panel
+    }
+
+    /// The icon sits in its cell above the name, whose line is taller when the grid shrinks.
+    private func iconPlaces(_ items: [Slot], grid: Grid) -> [(slot: Slot, center: CGPoint, side: CGFloat)] {
+        let font = NSFont.systemFont(ofSize: 13 * min(1 / grid.scale, 1.35), weight: .medium)
+        let line = NSLayoutManager().defaultLineHeight(for: font)
+        let first = grid.page * grid.per
+        return (first..<max(first, min(first + grid.per, items.count))).map { i in
+            let c = grid.center(i)
+            return (items[i], CGPoint(x: c.x, y: c.y - (line + 2) / 2 * grid.scale), Metrics.icon * grid.scale)
+        }
     }
 
     /// Fly-in: every icon starts pushed out from the centre of the grid and lands
