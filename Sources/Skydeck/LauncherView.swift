@@ -205,12 +205,19 @@ struct LauncherView: View {
             // n cells take n - 1 gaps, hence the + gap.
             let fitX = (w - (windowed ? 72 : 120)) / (CGFloat(cols) * (Metrics.cellW + Metrics.gapX) - Metrics.gapX)
             let fitY = (h - top - bottom) / (CGFloat(settings.rows) * (Metrics.cellH + Metrics.gapY) - Metrics.gapY)
-            let scale = min(1, fitX, scrolls && !windowed ? 1 : fitY)
+            let scale = min(1, fitX, fitY)   // the same in both browsing styles
             let rows = scrolls ? max(1, (items.count + cols - 1) / cols) : settings.rows
             let per = cols * rows
             let pages = scrolls ? 1 : max(1, Int(ceil(Double(items.count) / Double(per))))
             let grid = Grid(cols: cols, rows: rows, page: scrolls ? 0 : model.page, width: w, scale: scale,
                             top: top, header: header, scroll: scrolls ? gridScroll : 0)
+
+            // The dots sit halfway between the last row, full or not, and the Dock. Without the Dock
+            // the screen edge can be far away, so they stay close to the icons.
+            let lastRow = top + CGFloat(settings.rows) * grid.stepY - Metrics.gapY * scale
+            let halfway = (h - lastRow - model.dockInset - PageDots.height) / 2
+            let dotsGap = model.dockInset > 0 ? halfway : min(40, halfway)
+            let dotsBottom = windowed ? 14 : h - lastRow - PageDots.height - dotsGap
 
             ZStack {
                 Color.black.opacity(settings.dimBackground && !windowed ? 0.3 : 0.001)
@@ -251,7 +258,7 @@ struct LauncherView: View {
                         Spacer(minLength: 0)
                         PageDots(pages: pages, page: $model.page)
                             .opacity(model.openFolder == nil ? 1 : 0)
-                            .padding(.bottom, windowed ? 14 : 47 + model.dockInset)
+                            .padding(.bottom, dotsBottom)
                     }
                 }
                 .blur(radius: model.openFolder == nil ? 0 : 22)
@@ -374,7 +381,8 @@ struct LauncherView: View {
 
     private var options: some View {
         Menu {
-            Button { model.onSettings() } label: { Label("Settings", systemImage: "gearshape") }
+            // No icons: a single one makes macOS indent the other items, not always the same way.
+            Button("Settings") { model.onSettings() }
                 .keyboardShortcut(",")
             Divider()
             choice("Sort By", $settings.sortBy)

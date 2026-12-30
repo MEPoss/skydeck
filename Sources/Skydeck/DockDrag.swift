@@ -6,8 +6,7 @@ final class DockDrag: NSObject, NSDraggingSource {
     static let shared = DockDrag()
     private var onEnd: () -> Void = {}
 
-    /// `inset` is the height of a Dock the launcher revealed itself, which
-    /// `visibleFrame` does not account for.
+    /// `inset` is the height of an auto-hidden Dock, which `visibleFrame` does not account for.
     static func pointerIsOnDock(inset: CGFloat) -> Bool {
         let p = NSEvent.mouseLocation
         guard let screen = NSScreen.screens.first(where: { NSMouseInRect(p, $0.frame, false) }) else { return false }

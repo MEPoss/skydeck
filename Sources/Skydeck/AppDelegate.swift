@@ -41,6 +41,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem?
     private var hotKeyRef: EventHotKeyRef?
     private var visible = false
+    private var closing = 0   // counts hide(), so a stale one does nothing
     private let settings = Settings.shared
     private let corner = HotCornerWatcher()
     private var settingsWindow: SettingsWindow?
@@ -66,7 +67,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.onSettings = { [weak self] in self?.openSettings() }
         model.onRestart = { [weak self] in self?.restart() }
         model.onPreviewClick = { [weak self] in self?.settingsWindow?.close() }
-        Updates.shared.willCheck = { [weak self] in self?.hide() }
+        Updates.shared.makeRoom = { [weak self] in self?.hide() }
+        Updates.shared.finished = { [weak self] in
+            guard let self, !self.visible, NSApp.isActive, self.settingsWindow?.isVisible == true else { return }
+            self.openSettings()
+        }
         corner.action = { [weak self] in self?.show() }
         corner.start()
         PinchWatcher.shared.action = { [weak self] in self?.show() }
@@ -213,6 +218,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             place()
             panel.alphaValue = 1
             menuBarCover?.alphaValue = 1
+            revealDock(after: 0)
+        }
+    }
+
+    /// Shows an auto-hidden Dock, only once the launcher covers the desktop: the Finder moves the
+    /// desktop icons to make room for it, and that must not be seen.
+    private func revealDock(after delay: TimeInterval) {
+        func wanted() -> Bool { visible && model.spread == 0 && settings.showDock && settings.displayMode == .full }
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard self != nil, wanted() else { return }
+            DockReveal.show()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+                guard let screen = self?.screen, wanted() else { return }
+                DockReveal.measure(on: screen)
+            }
         }
     }
 
@@ -229,10 +249,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self?.hide()
             }
             center.addObserver(forName: NSWindow.didBecomeKeyNotification, object: window, queue: .main) { [weak self] _ in
-                self?.present(preview: true)
+                // Between one update window and the next the settings become key for a moment:
+                // raising them then would leave the next one behind.
+                if !Updates.shared.showing { self?.present(preview: true) }
             }
         }
-        present(preview: true)
+        if Updates.shared.showing { hide() } else { present(preview: true) }
         settingsWindow?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
@@ -295,7 +317,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc func toggle() { visible ? hide() : show() }
 
     private func show() {
-        guard !visible else { return }
+        // An update alert would leave the launcher open but deaf to clicks.
+        guard !visible, NSApp.modalWindow == nil else { return }
         present(preview: false)
     }
 
@@ -327,6 +350,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSApp.activate(ignoringOtherApps: true)
         }
         fade(to: 1, duration: 0.15)
+        revealDock(after: 0.2)
         // A short delay lets the zoomed-out state be drawn before it animates.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
             if self.visible { self.model.shown = true }
@@ -352,9 +376,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let top = preview ? Self.behindSettings : .popUpMenu
         panel.level = overDock ? NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.dockWindow)) - 1) : top
         settingsWindow?.level = preview ? NSWindow.Level(rawValue: top.rawValue + 1) : .normal
-        var revealed: CGFloat?
-        if overDock { revealed = DockReveal.show() } else { DockReveal.restore() }
-        model.dockInset = !overDock ? 0 : revealed ?? screen.visibleFrame.minY - screen.frame.minY
+        if !overDock { DockReveal.restore() }
+        model.dockInset = !overDock ? 0 : DockReveal.height() ?? screen.visibleFrame.minY - screen.frame.minY
         model.windowed = windowed
         model.wallpaper = windowed ? nil : Wallpaper.blurred(for: screen)
         blur.material = windowed ? .popover : .fullScreenUI
@@ -376,6 +399,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// The launcher comes apart under the fingers.
     private func follow(spread: CGFloat) {
         guard visible else { return }
+        DockReveal.restore()   // the desktop is about to show through
         model.spread = spread
         panel.alphaValue = 1 - 0.7 * spread
         menuBarCover?.alphaValue = panel.alphaValue
@@ -390,6 +414,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             panel.animator().alphaValue = 1
             menuBarCover?.animator().alphaValue = 1
         }
+        revealDock(after: 0.25)
     }
 
     private func hide() {
@@ -399,10 +424,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         idleTimer?.invalidate()
         model.zoom = false
         model.shown = false
+        // The desktop icons go back to their places before the launcher uncovers them.
+        let wait = DockReveal.active ? 0.2 : 0
         DockReveal.restore()
-        fade(to: 0, duration: 0.3)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.32) { [weak self] in
-            guard let self, !self.visible else { return }
+        closing += 1
+        let turn = closing
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
+            guard let self, !self.visible, turn == self.closing else { return }
+            self.fade(to: 0, duration: 0.3)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait + 0.32) { [weak self] in
+            guard let self, !self.visible, turn == self.closing else { return }
             self.panel.orderOut(nil)
             self.menuBarCover?.orderOut(nil)
             self.model.previewing = false

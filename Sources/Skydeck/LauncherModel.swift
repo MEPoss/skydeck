@@ -3,7 +3,12 @@ import SwiftUI
 
 final class LauncherModel: ObservableObject {
     @Published var apps: [AppItem] = []
-    @Published var query = "" { didSet { page = 0; selection = [] } }
+    @Published var query = "" {
+        didSet {
+            // The search field writes the same text again when it loses focus, as on renaming a folder.
+            if query != oldValue { page = 0; selection = [] }
+        }
+    }
     /// Ids of the apps selected on the grid.
     @Published var selection: Set<String> = []
     /// Set when a folder is opened to be renamed.

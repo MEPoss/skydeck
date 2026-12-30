@@ -2,6 +2,7 @@ import SwiftUI
 
 /// The page dots of the grid and of the small folder. Under the pointer they sit on a glass capsule.
 struct PageDots: View {
+    static let height: CGFloat = 24
     let pages: Int
     @Binding var page: Int
     @State var hover = false
@@ -13,7 +14,7 @@ struct PageDots: View {
                 Circle()
                     .fill(ink.opacity(i == page ? 0.95 : 0.35))
                     .frame(width: 8, height: 8)
-                    .frame(width: 20, height: 24)   // no dead gaps between the dots
+                    .frame(width: 20, height: Self.height)   // no dead gaps between the dots
                     .contentShape(Rectangle())
                     .onTapGesture { page = i }
             }

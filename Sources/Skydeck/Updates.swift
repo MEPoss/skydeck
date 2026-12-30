@@ -12,8 +12,12 @@ final class Updates: NSObject, ObservableObject {
     @Published private(set) var available: String?
     /// True while the launcher or its settings are open: not the moment to relaunch.
     var busy: () -> Bool = { false }
-    /// The launcher gets out of the way: the update window would open behind it.
-    var willCheck: () -> Void = {}
+    /// The launcher gets out of the way: the update windows would open behind it.
+    var makeRoom: () -> Void = {}
+    /// The last update window is gone.
+    var finished: () -> Void = {}
+    /// From the user's click until Sparkle closes its last window.
+    private(set) var showing = false
 
     private var controller: SPUStandardUpdaterController?
     private var changes: Set<AnyCancellable> = []
@@ -46,7 +50,9 @@ final class Updates: NSObject, ObservableObject {
 
     /// Also brings back an update found earlier.
     func check() {
-        willCheck()
+        guard canCheck else { return }
+        showing = true
+        makeRoom()
         controller?.updater.checkForUpdates()
     }
 
@@ -82,7 +88,18 @@ extension Updates: SPUStandardUserDriverDelegate {
     func standardUserDriverWillHandleShowingUpdate(_ handleShowingUpdate: Bool, forUpdate update: SUAppcastItem,
                                                    state: SPUUserUpdateState) {
         available = update.displayVersionString
+        if handleShowingUpdate { makeRoom() }   // reopened while checking
     }
 
-    func standardUserDriverWillFinishUpdateSession() { available = nil }
+    func standardUserDriverWillShowModalAlert() { makeRoom() }
+
+    func standardUserDriverWillFinishUpdateSession() {
+        available = nil
+        guard showing else { return }
+        // Sparkle closes its windows right after this call.
+        DispatchQueue.main.async { [weak self] in
+            self?.showing = false
+            self?.finished()
+        }
+    }
 }
