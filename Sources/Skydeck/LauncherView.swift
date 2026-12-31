@@ -453,18 +453,20 @@ struct LauncherView: View {
                 if onDock || model.previewing || model.prompt != nil { return }
                 if dragged == nil || dragged?.landing == true {
                     if let id = model.openFolder {
-                        // Sorted by name there is no place to choose.
-                        guard let folder = model.folder(id), settings.sortBy == .custom else { return }
+                        guard let folder = model.folder(id) else { return }
                         let apps = folder.apps.filter { model.app($0) != nil }
                         guard let cell = panel.hit(v.startLocation, count: apps.count) else { return }
                         let i = panel.big ? cell : model.folderPage * LauncherModel.folderPageSize + cell
                         guard i < apps.count else { return }
+                        if settings.sortBy == .name { return model.explainSorting() }
                         let c = panel.center(cell)
                         dragged = Dragged(slot: Slot(app: apps[i]), grab: CGSize(width: c.x - v.startLocation.x,
                                                                                  height: c.y - v.startLocation.y),
                                           center: c, folder: id)
                     } else if !searching, settings.sortBy == .name {
-                        return   // nothing to move, so nothing to select
+                        // Nothing to move, so nothing to select.
+                        if grid.hit(v.startLocation, count: items.count) != nil { model.explainSorting() }
+                        return
                     } else if !searching, let i = grid.hit(v.startLocation, count: items.count) {
                         let c = grid.center(i)
                         // Grabbing a selected app takes the whole selection along.
@@ -507,7 +509,7 @@ struct LauncherView: View {
             .onEnded { v in
                 turning?.cancel()
                 turning = nil
-                if onDock { return }
+                if onDock || model.prompt != nil { return }
                 if let d = dragged, d.folder != nil, !d.landing {
                     putBack(d, panel: panel)
                 } else if dragged == nil, model.openFolder != nil {

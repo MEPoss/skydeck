@@ -1,11 +1,12 @@
 import AppKit
 import SwiftUI
 
-/// What the launcher asks, or says, before uninstalling: apps dropped on the Trash
-/// of the Dock, or chosen from the menu of an icon.
+/// What the launcher asks, or says, before uninstalling (apps dropped on the Trash
+/// of the Dock, or chosen from the menu of an icon) and on a drag that sorting by name blocks.
 struct TrashPrompt {
     var apps: [AppItem] = []   // moved once confirmed; empty when there is only something to say
     var icon: AppItem?
+    var sorted = false   // confirming goes back to the custom order
     let title: String
     let detail: String
 }
@@ -50,8 +51,15 @@ extension LauncherModel {
         }
     }
 
+    /// Sorted by name nothing can be dragged: says why, and offers the way out.
+    func explainSorting() {
+        prompt = TrashPrompt(sorted: true, title: "Icons are sorted by name",
+                             detail: "To drag them, switch to the custom order.")
+    }
+
     func confirmPrompt() {
         guard let apps = prompt?.apps else { return }
+        if prompt?.sorted == true { Settings.shared.sortBy = .custom }
         prompt = nil
         guard !apps.isEmpty else { return }
         // One may have been opened while the question was on screen.
@@ -115,7 +123,10 @@ struct TrashPromptView: View {
                     .opacity(0.8)
                     .padding(.top, 6)
                 HStack(spacing: 10) {
-                    if prompt.apps.isEmpty {
+                    if prompt.sorted {
+                        button("Cancel", strong: false) { model.prompt = nil }
+                        button("Use Custom Order", strong: true) { model.confirmPrompt() }
+                    } else if prompt.apps.isEmpty {
                         button("OK", strong: true) { model.prompt = nil }
                     } else {
                         button("Cancel", strong: false) { model.prompt = nil }
