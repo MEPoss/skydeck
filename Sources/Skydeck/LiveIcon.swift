@@ -5,6 +5,7 @@ struct IconView: View {
     let app: AppItem
     let size: CGFloat
     var live = true
+    @ObservedObject private var changes = IconChanges.shared
 
     var body: some View {
         switch live ? Bundle(url: app.url)?.bundleIdentifier : nil {

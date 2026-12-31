@@ -41,6 +41,12 @@ enum AppScanner {
     }
 }
 
+/// Tells the icons on screen to draw again: the app they show is the same, so SwiftUI would leave them as they are.
+final class IconChanges: ObservableObject {
+    static let shared = IconChanges()
+    @Published fileprivate(set) var count = 0
+}
+
 enum IconCache {
     private static let cache = NSCache<NSString, NSImage>()
     private static var stamps: [String: String] = [:]
@@ -49,15 +55,20 @@ enum IconCache {
     static func refresh(_ apps: [AppItem]) {
         let style = ["AppleIconAppearanceTheme", "AppleIconAppearanceTintColor", "AppleInterfaceStyle"]
             .map { UserDefaults.standard.string(forKey: $0) ?? "" }.joined(separator: " ")
+        var changed = false
         for app in apps {
             let dates = [app.id, app.id + "/Icon\r"].map { path in
                 var info = stat()
                 return stat(path, &info) == 0 ? "\(info.st_mtimespec.tv_sec)" : ""
             }
             let stamp = (dates + [style]).joined(separator: "|")
-            if let old = stamps[app.id], old != stamp { cache.removeObject(forKey: app.id as NSString) }
+            if let old = stamps[app.id], old != stamp {
+                cache.removeObject(forKey: app.id as NSString)
+                changed = true
+            }
             stamps[app.id] = stamp
         }
+        if changed { IconChanges.shared.count += 1 }
     }
 
     static func icon(for item: AppItem) -> NSImage {
