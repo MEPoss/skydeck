@@ -43,6 +43,23 @@ enum AppScanner {
 
 enum IconCache {
     private static let cache = NSCache<NSString, NSImage>()
+    private static var stamps: [String: String] = [:]
+
+    /// Forgets the icons that changed: an app updated, given another icon, or the icon style of the system.
+    static func refresh(_ apps: [AppItem]) {
+        let style = ["AppleIconAppearanceTheme", "AppleIconAppearanceTintColor", "AppleInterfaceStyle"]
+            .map { UserDefaults.standard.string(forKey: $0) ?? "" }.joined(separator: " ")
+        for app in apps {
+            let dates = [app.id, app.id + "/Icon\r"].map { path in
+                var info = stat()
+                return stat(path, &info) == 0 ? "\(info.st_mtimespec.tv_sec)" : ""
+            }
+            let stamp = (dates + [style]).joined(separator: "|")
+            if let old = stamps[app.id], old != stamp { cache.removeObject(forKey: app.id as NSString) }
+            stamps[app.id] = stamp
+        }
+    }
+
     static func icon(for item: AppItem) -> NSImage {
         if let hit = cache.object(forKey: item.id as NSString) { return hit }
         // Safari is a link: asked for the link itself, macOS adds the alias arrow.

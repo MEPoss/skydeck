@@ -156,8 +156,6 @@ struct SettingsView: View {
                     icons(AppIcon.classic)
                 }
             }
-            .disabled(!settings.dockTile)
-            .opacity(settings.dockTile ? 1 : 0.5)
         }
         Section {
             Toggle("Check for updates automatically", isOn: $updates.checks)

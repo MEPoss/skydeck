@@ -57,6 +57,7 @@ final class LauncherModel: ObservableObject {
 
     init() {
         let initial = AppScanner.scan()
+        IconCache.refresh(initial)
         apps = initial
         if let saved = defaults.array(forKey: "baseline") as? [String] {
             baseline = Set(saved)
@@ -190,7 +191,9 @@ final class LauncherModel: ObservableObject {
     }
 
     func refresh() {
-        apps = AppScanner.scan()
+        let found = AppScanner.scan()
+        IconCache.refresh(found)
+        apps = found
         slots = Layout.sync(slots, installed: apps.map(\.id))
     }
 

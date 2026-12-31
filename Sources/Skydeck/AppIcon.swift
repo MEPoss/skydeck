@@ -1,6 +1,6 @@
 import AppKit
 
-/// The icon of the Dock tile. The alternatives quote other apps by the same author, see Icons/, and the
+/// The icon of the app. The alternatives quote other apps by the same author, see Icons/, and the
 /// Launchpad of the past, whose icons are Apple's and not covered by our license.
 enum AppIcon: String, CaseIterable, Identifiable {
     case standard = "Skydeck", pathfinder = "Pathfinder", meda = "Meda", pantry = "Pantry",
@@ -38,9 +38,10 @@ enum AppIcon: String, CaseIterable, Identifiable {
     var image: NSImage {
         if self != .standard, let url = Bundle.main.url(forResource: "icon-\(rawValue)", withExtension: "png"),
            let image = NSImage(contentsOf: url) { return image }
-        return NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath)
+        // Not from NSWorkspace, which gives the chosen icon once it is on the file.
+        return Bundle.main.image(forResource: "Skydeck") ?? NSApp.applicationIconImage
     }
 
-    /// Lasts while the app runs: changing the file on disk would break its signature.
-    func apply() { NSApp.applicationIconImage = self == .standard ? nil : image }
+    /// In the Dock, in the Finder and wherever else the app shows up.
+    func apply() { MainActor.assumeIsolated { IconKeeper.shared.use(self == .standard ? nil : rawValue) } }
 }

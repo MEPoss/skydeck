@@ -71,7 +71,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var changes: AnyCancellable?
     private var openedBefore = false
     private var restarting = false
-    private var shownIcon = AppIcon.standard
+    private var shownIcon: AppIcon?
     private var terminateSignal: DispatchSourceSignal?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
