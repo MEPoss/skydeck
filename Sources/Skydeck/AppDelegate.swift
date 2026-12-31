@@ -91,6 +91,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if !NSApp.isActive { self?.takeFocusBack() }
         }
         model.onRestart = { [weak self] in self?.restart() }
+        model.onReplayIntro = { [weak self] in self?.replayIntro() }
         model.onPreviewClick = { [weak self] in self?.settingsWindow?.close() }
         Updates.shared.makeRoom = { [weak self] in self?.hide() }
         Updates.shared.finished = { [weak self] in
@@ -137,6 +138,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if self?.visible == true, self?.model.previewing == false { self?.panel.makeKeyAndOrderFront(nil) }
         })
         intro?.play()
+    }
+
+    /// From the settings: they close with the launcher behind them, then it starts from the desktop.
+    private func replayIntro() {
+        settingsWindow?.close()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+            guard let self, !self.visible, self.intro == nil, NSApp.modalWindow == nil else { return }
+            self.playIntro()
+        }
     }
 
     func applicationWillTerminate(_ notification: Notification) {

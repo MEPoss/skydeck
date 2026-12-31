@@ -262,9 +262,14 @@ struct SettingsView: View {
                 .padding(.top, 8)
             Text("Version \(AppInfo.version)").font(.system(size: 15)).foregroundStyle(.secondary)
                 .padding(.top, 2)
-            Button("Check for Updates…") { updates.check() }
-                .disabled(!updates.canCheck)
-                .padding(.top, 12)
+            HStack(spacing: 8) {
+                Button("Check for Updates…") { updates.check() }
+                    .disabled(!updates.canCheck)
+                Button("Replay Intro") { model.onReplayIntro() }
+                    .disabled(settings.displayMode == .window)   // it ends on the full screen grid
+                    .help(settings.displayMode == .window ? "Only in Full Screen display mode" : "")
+            }
+            .padding(.top, 12)
 
             portfolioCard.padding(.top, 28)
 

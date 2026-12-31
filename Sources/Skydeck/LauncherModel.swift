@@ -39,6 +39,7 @@ final class LauncherModel: ObservableObject {
     var onClose: () -> Void = {}
     var onSettings: () -> Void = {}
     var onRestart: () -> Void = {}
+    var onReplayIntro: () -> Void = {}
     var onPreviewClick: () -> Void = {}
     @Published var dockInset: CGFloat = 0
     /// Centre and size of every icon on the page in view, as the grid drew them last.
